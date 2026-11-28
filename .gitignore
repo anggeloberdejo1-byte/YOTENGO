@@ -1,0 +1,11 @@
+# Solo se publica el programa. Todo lo demás (perfil, historial, descargas, entornos) se queda en tu Mac.
+/*
+!/.gitignore
+!/server.py
+!/identificar.py
+!/servidor.sh
+!/Iniciar YOTENGO.command
+!/LEEME.txt
+!/static/
+!/docs/
+.DS_Store

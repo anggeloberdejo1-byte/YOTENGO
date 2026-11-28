@@ -1,0 +1,39 @@
+YOTENGO — tu música de YouTube en tu Mac
+Hecha por Anggelo Berdejo (El Ñañe) · @anggelo.berdejo
+
+QUÉ NECESITAS
+- Una Mac (por ahora no funciona en Windows).
+- Google Chrome (con tu cuenta de YouTube abierta, opcional, para tus recomendaciones).
+- Internet la primera vez (instala lo que necesita solo; tarda unos minutos).
+
+INSTALAR O ACTUALIZAR (la forma fácil)
+1. Abre la Terminal: Cmd + espacio, escribe "Terminal" y Enter.
+2. Pega este renglón y dale Enter:
+   curl -fsSL https://anggeloberdejo1-byte.github.io/YOTENGO/instalar.sh | bash
+3. Espera. La primera vez tarda unos minutos; luego se abre YOTENGO en Chrome:
+   http://127.0.0.1:5055
+Para actualizar, vuelve a pegar el mismo renglón. Tus Me gusta y playlists no se borran.
+
+ABRIRLA DESPUÉS
+Documentos > YOTENGO > doble clic en "Iniciar YOTENGO.command".
+Cuando diga "YOTENGO está prendido", puedes cerrar la Terminal.
+
+TUS DESCARGAS quedan en: Descargas > YOTENGO
+
+CÓMO APRENDE TUS GUSTOS
+- Lo que buscas, descargas, reproduces y marcas con "Me gusta" suma puntos.
+- Lo reciente pesa más (los gustos viejos pierden fuerza en ~2 semanas).
+- "No me interesa" quita ese video de tu inicio.
+
+CONECTAR TU CUENTA DE YOUTUBE (opcional)
+- En la barra lateral, activa "Tu cuenta de YouTube".
+- macOS te pedirá permiso del Llavero ("Chrome Safe Storage"): escribe la contraseña de tu Mac y elige "Permitir siempre".
+- Tu sesión nunca sale de tu Mac.
+
+VARIAS PERSONAS EN LA MISMA MAC
+Cada perfil de Chrome tiene su propio YOTENGO (Me gusta, playlists, historial y recomendaciones).
+Con el botón Compartir le mandas una canción o una playlist a otro perfil.
+
+SI TE LA PASARON EN UN .ZIP Y DICE "ESTÁ DAÑADO"
+No está dañada: macOS bloquea lo que llega por WhatsApp o internet. Usa el renglón de arriba
+y listo (no hace falta el zip).
