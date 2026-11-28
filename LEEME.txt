@@ -5,7 +5,7 @@ Página para instalar: https://anggeloberdejo1-byte.github.io/YOTENGO/
 EN WINDOWS
 1. Tecla Windows, escribe "PowerShell" y Enter.
 2. Pega este renglón y dale Enter:
-   irm https://anggeloberdejo1-byte.github.io/YOTENGO/instalar.ps1 | iex
+   irm https://anggeloberdejo1-byte.github.io/YOTENGO/instalar-windows.txt | iex
 3. Para abrirla después: doble clic en YOTENGO en el Escritorio.
 (Lo de abajo es para Mac.)
 

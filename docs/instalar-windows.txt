@@ -1,5 +1,5 @@
 # YOTENGO para Windows: instala o actualiza con un solo renglon en PowerShell:
-#   irm https://anggeloberdejo1-byte.github.io/YOTENGO/instalar.ps1 | iex
+#   irm https://anggeloberdejo1-byte.github.io/YOTENGO/instalar-windows.txt | iex
 # Tus Me gusta, playlists e historial no se tocan al actualizar.
 
 & {
@@ -21,7 +21,8 @@
 
   # Solo se cambia el programa; lo tuyo (perfil, historial, descargas) se queda igual.
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
-  Copy-Item -Path (Join-Path $src "static") -Destination $dest -Recurse -Force
+  New-Item -ItemType Directory -Force -Path (Join-Path $dest "static") | Out-Null
+  Copy-Item -Path (Join-Path $src "static\*") -Destination (Join-Path $dest "static") -Recurse -Force
   foreach ($f in @("server.py", "identificar.py", "iniciar-windows.ps1", "Iniciar YOTENGO.cmd", "LEEME.txt")) {
     Copy-Item -LiteralPath (Join-Path $src $f) -Destination $dest -Force
   }
