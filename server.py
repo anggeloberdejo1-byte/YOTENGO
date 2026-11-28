@@ -1,5 +1,5 @@
 """
-YOTENGO — servidor local (privado, corre solo en tu Mac)
+YOTENGO — servidor local (privado, corre solo en tu computadora: Mac o Windows)
 Inicio con recomendaciones propias, Me gusta, Seguir canales, historial y descargas MP3/MP4.
 Abre http://127.0.0.1:5055
 """
@@ -35,6 +35,34 @@ if not shutil.which("ffmpeg"):
         print("Aviso: no se encontró ffmpeg:", _e)
 
 BASE = Path(__file__).resolve().parent
+ES_WIN = sys.platform == "win32"
+
+# Carpeta de datos de cada navegador (en Mac: ~/Library/Application Support/...; en Windows: AppData\Local\...\User Data)
+_NAV_WIN = {"Google/Chrome": "Google/Chrome/User Data", "BraveSoftware/Brave-Browser": "BraveSoftware/Brave-Browser/User Data",
+            "Microsoft Edge": "Microsoft/Edge/User Data", "Chromium": "Chromium/User Data", "Vivaldi": "Vivaldi/User Data"}
+
+
+def raiz_nav(carpeta):
+    if ES_WIN:
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return local / _NAV_WIN.get(carpeta, carpeta or "")
+    return Path.home() / "Library/Application Support" / (carpeta or "")
+
+
+def abrir_en_sistema(destino):
+    """Abre una carpeta o una dirección web con el programa de la computadora (Finder, Explorador, navegador)."""
+    destino = str(destino)
+    if ES_WIN:
+        os.startfile(destino)
+    else:
+        subprocess.Popen(["open", destino], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def python_de(entorno):
+    """El Python de un entorno: bin/python en Mac, Scripts\\python.exe en Windows."""
+    return Path(entorno) / ("Scripts/python.exe" if ES_WIN else "bin/python")
+
+
 DATA_FILE = BASE / "perfil.json"
 DOWNLOAD_DIR = Path.home() / "Downloads" / "YOTENGO"
 _ANTERIOR = Path.home() / "Downloads" / "Descarga Pro"
@@ -194,7 +222,7 @@ def perfiles_nav():
     nav = dict.get(perfil, "config", {}).get("navegador", "chrome")
     carpeta = CARPETAS_NAV.get(nav)
     try:
-        estado = json.loads((Path.home() / "Library/Application Support" / carpeta / "Local State").read_text("utf-8"))
+        estado = json.loads((raiz_nav(carpeta) / "Local State").read_text("utf-8"))
         prof = estado.get("profile") or {}
         return nav, prof.get("last_used"), prof.get("info_cache") or {}
     except Exception:
@@ -214,7 +242,7 @@ _marcas_pendientes = {}          # marca -> momento en que se creó
 def _buscar_marca(marca):
     """Devuelve la carpeta del perfil de Chrome que tiene la cookie de esta marca, o None si todavía no aparece."""
     nav, _, info = perfiles_nav()
-    base = Path.home() / "Library/Application Support" / (CARPETAS_NAV.get(nav) or "")
+    base = raiz_nav(CARPETAS_NAV.get(nav))
     nombre = "yt_" + marca
     for carpeta in info:
         for db in (base / carpeta / "Network" / "Cookies", base / carpeta / "Cookies"):
@@ -361,7 +389,7 @@ def perfil_navegador(nav):
     if not carpeta:
         return None
     try:
-        estado = json.loads((Path.home() / "Library/Application Support" / carpeta / "Local State").read_text("utf-8"))
+        estado = json.loads((raiz_nav(carpeta) / "Local State").read_text("utf-8"))
         ult = (estado.get("profile") or {}).get("last_used")
         return ult or None
     except Exception:
@@ -2477,8 +2505,13 @@ def _traducir_textos(textos, destino, origen=None):
 
 def _trabajo_trans(ident, destino):
     import numpy as np
-    import mlx_whisper
     est = _trans[ident]
+    try:
+        import mlx_whisper
+    except ImportError:
+        est["estado"] = "error"
+        est["error"] = "Los subtítulos automáticos solo funcionan en Mac con chip Apple"
+        return
     tmp = GENERADOS / (re.sub(r"[^\w.-]", "_", ident)[:150] + ".audio")
     try:
         est["estado"] = "bajando"
@@ -3294,7 +3327,7 @@ def api_perfiles_nav():
     carpeta = CARPETAS_NAV.get(nav)
     lista, ultimo = [], None
     try:
-        estado = json.loads((Path.home() / "Library/Application Support" / carpeta / "Local State").read_text("utf-8"))
+        estado = json.loads((raiz_nav(carpeta) / "Local State").read_text("utf-8"))
         info = (estado.get("profile") or {}).get("info_cache") or {}
         ultimo = (estado.get("profile") or {}).get("last_used")
         for dirp, p in info.items():
@@ -3345,7 +3378,7 @@ def api_biblioteca():
 
 @app.post("/api/abrir-carpeta")
 def api_abrir():
-    os.system(f'open "{DOWNLOAD_DIR}"')
+    abrir_en_sistema(DOWNLOAD_DIR)
     return jsonify(ok=True)
 
 
@@ -3973,8 +4006,18 @@ def api_deportes_editar(accion):
 _ident = {"estado": "libre"}
 
 
+def _parar_identificar():
+    if ES_WIN:
+        orden = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*identificar.py*' } | "
+                 "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+        subprocess.run(["powershell", "-NoProfile", "-Command", orden], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        subprocess.run(["pkill", "-f", str(BASE / "identificar.py")], capture_output=True)
+
+
 def _uv():
-    for c in [shutil.which("uv"), str(Path.home() / ".local/bin/uv")]:
+    for c in [shutil.which("uv"), str(Path.home() / ".local/bin/uv"), str(Path.home() / ".local/bin/uv.exe")]:
         if c and Path(c).exists():
             return c
     return None
@@ -3984,7 +4027,7 @@ def _trabajo_identificar(url, paso, largo=12, inicio=20, fin=0, retomar=True):
     carpeta = BASE / "_para_borrar" / "identificar"
     carpeta.mkdir(parents=True, exist_ok=True)
     try:
-        py = BASE / ".venv_shazam" / "bin" / "python"
+        py = python_de(BASE / ".venv_shazam")
         if not py.exists() or subprocess.run([str(py), "-c", "import shazamio"], capture_output=True).returncode:
             _ident["estado"] = "instalando shazamio"
             uv = _uv()
@@ -4012,7 +4055,7 @@ def _trabajo_identificar(url, paso, largo=12, inicio=20, fin=0, retomar=True):
                     info = y.extract_info(url, download=True)
                     archivo = Path(y.prepare_filename(info))
         _ident["estado"] = "reconociendo"
-        subprocess.run(["pkill", "-f", str(BASE / "identificar.py")], capture_output=True)   # no dejar dos a la vez
+        _parar_identificar()   # no dejar dos a la vez
         salida = carpeta / (nombre + f"_{int(time.time())}.json")
         _ident["salida"] = str(salida)
         r = subprocess.run([str(py), str(BASE / "identificar.py"), str(archivo), str(salida), str(paso), str(largo), str(inicio), str(fin), "1" if retomar else "0"],
@@ -4042,7 +4085,7 @@ def api_identificar_iniciar():
 def api_identificar_parar():
     if request.remote_addr not in ("127.0.0.1", "::1"):
         return jsonify(error="solo local"), 403
-    subprocess.run(["pkill", "-f", str(BASE / "identificar.py")], capture_output=True)
+    _parar_identificar()
     _ident.update(estado="libre")
     return jsonify(ok=True)
 
@@ -4074,7 +4117,7 @@ if __name__ == "__main__":
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
         print("\n  YOTENGO listo →  http://127.0.0.1:5055\n")
         if not os.environ.get("YOTENGO_SIN_ABRIR"):
-            threading.Timer(2.0, lambda: os.system("open http://127.0.0.1:5055")).start()
+            threading.Timer(2.0, lambda: abrir_en_sistema("http://127.0.0.1:5055")).start()
     else:
         threading.Thread(target=_seguir_auditoria, daemon=True).start()
     # Al reiniciarse por un cambio, sale de golpe: si hay trabajos largos corriendo (revisión de discos,

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YOTENGO · Instalar</title>
-<meta name="description" content="YOTENGO: tu música de YouTube en tu Mac. Instálala con un solo renglón.">
+<meta name="description" content="YOTENGO: tu música de YouTube en tu computadora (Mac o Windows). Instálala con un solo renglón.">
 <link rel="icon" href="icono-192.png">
 <style>
   :root { --bg:#0f0f10; --card:#1a1a1c; --txt:#f3f1ec; --dim:#a8a59e; --acento:#ff3b3b; --borde:#2c2c30; }
@@ -14,16 +14,20 @@
   header { display:flex; align-items:center; gap:14px; margin-bottom:8px; }
   header img { width:64px; height:64px; border-radius:16px; }
   h1 { font-size:34px; margin:0; letter-spacing:-.5px; }
-  .sub { color:var(--dim); margin:4px 0 28px; }
+  .sub { color:var(--dim); margin:4px 0 22px; }
+  .tabs { display:flex; gap:6px; background:var(--card); border:1px solid var(--borde); border-radius:12px; padding:4px; margin-bottom:6px; }
+  .tabs button { flex:1; padding:10px; background:transparent; color:var(--dim); border-radius:9px; font-size:15px; }
+  .tabs button[aria-selected="true"] { background:var(--acento); color:#fff; }
   .paso { background:var(--card); border:1px solid var(--borde); border-radius:14px; padding:16px 18px; margin:12px 0; }
   .paso b.n { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--acento); color:#fff; font-size:14px; margin-right:8px; }
   .cmd { display:flex; gap:8px; margin-top:10px; align-items:stretch; }
-  code { flex:1; min-width:0; overflow-x:auto; white-space:nowrap; background:#000; border:1px solid var(--borde); border-radius:10px; padding:12px; font:14px ui-monospace, Menlo, monospace; color:#9fe8a6; }
-  button { border:0; border-radius:10px; padding:0 18px; background:var(--acento); color:#fff; font-weight:600; font-size:15px; cursor:pointer; }
+  code { flex:1; min-width:0; overflow-x:auto; white-space:nowrap; background:#000; border:1px solid var(--borde); border-radius:10px; padding:12px; font:14px ui-monospace, Menlo, Consolas, monospace; color:#9fe8a6; }
+  button { border:0; border-radius:10px; padding:0 18px; background:var(--acento); color:#fff; font-weight:600; font-size:15px; cursor:pointer; font-family:inherit; }
   button.ok { background:#2e9b4f; }
   kbd { background:#2a2a2e; border:1px solid #3a3a40; border-radius:5px; padding:1px 6px; font-size:14px; }
   .nota { color:var(--dim); font-size:14px; margin-top:24px; }
   .nota p { margin:6px 0; }
+  [hidden] { display:none !important; }
   footer { color:var(--dim); font-size:13px; margin-top:36px; text-align:center; }
   footer a { color:var(--dim); }
 </style>
@@ -34,31 +38,65 @@
     <img src="icono-192.png" alt="">
     <h1>YOTENGO</h1>
   </header>
-  <p class="sub">Tu música de YouTube en tu Mac: sin anuncios, con tus playlists, descargas en MP3 y temas de los sets.</p>
+  <p class="sub">Tu música de YouTube en tu computadora: sin anuncios, con tus playlists, descargas en MP3 y los temas de los sets.</p>
 
-  <div class="paso"><b class="n">1</b> Abre la <b>Terminal</b>: aprieta <kbd>⌘</kbd> + <kbd>espacio</kbd>, escribe <b>Terminal</b> y dale <kbd>Enter</kbd>.</div>
-  <div class="paso"><b class="n">2</b> Copia este renglón, pégalo en la Terminal (<kbd>⌘</kbd> + <kbd>V</kbd>) y dale <kbd>Enter</kbd>:
-    <div class="cmd"><code id="cmd">curl -fsSL https://anggeloberdejo1-byte.github.io/YOTENGO/instalar.sh | bash</code><button id="copiar" type="button">Copiar</button></div>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tMac" aria-selected="true">Mac</button>
+    <button type="button" role="tab" id="tWin" aria-selected="false">Windows</button>
   </div>
-  <div class="paso"><b class="n">3</b> Espera unos minutos la primera vez. YOTENGO se abre sola en Chrome.</div>
+
+  <section id="mac">
+    <div class="paso"><b class="n">1</b> Abre la <b>Terminal</b>: aprieta <kbd>⌘</kbd> + <kbd>espacio</kbd>, escribe <b>Terminal</b> y dale <kbd>Enter</kbd>.</div>
+    <div class="paso"><b class="n">2</b> Copia este renglón, pégalo en la Terminal (<kbd>⌘</kbd> + <kbd>V</kbd>) y dale <kbd>Enter</kbd>:
+      <div class="cmd"><code>curl -fsSL https://anggeloberdejo1-byte.github.io/YOTENGO/instalar.sh | bash</code><button type="button" class="copiar">Copiar</button></div>
+    </div>
+    <div class="paso"><b class="n">3</b> Espera unos minutos la primera vez. YOTENGO se abre sola en Chrome.</div>
+    <div class="nota">
+      <p><b>Para abrirla después:</b> Documentos › YOTENGO › doble clic en «Iniciar YOTENGO».</p>
+    </div>
+  </section>
+
+  <section id="win" hidden>
+    <div class="paso"><b class="n">1</b> Abre <b>PowerShell</b>: aprieta la tecla <kbd>Windows</kbd>, escribe <b>PowerShell</b> y dale <kbd>Enter</kbd>.</div>
+    <div class="paso"><b class="n">2</b> Copia este renglón, pégalo en PowerShell (<kbd>Ctrl</kbd> + <kbd>V</kbd> o clic derecho) y dale <kbd>Enter</kbd>:
+      <div class="cmd"><code>irm https://anggeloberdejo1-byte.github.io/YOTENGO/instalar.ps1 | iex</code><button type="button" class="copiar">Copiar</button></div>
+    </div>
+    <div class="paso"><b class="n">3</b> Espera unos minutos la primera vez. YOTENGO se abre sola en el navegador.</div>
+    <div class="nota">
+      <p><b>Para abrirla después:</b> doble clic en <b>YOTENGO</b> en tu Escritorio.</p>
+      <p>Si Windows pregunta por el acceso a la red, dale <b>Permitir</b>.</p>
+    </div>
+  </section>
 
   <div class="nota">
-    <p><b>Para abrirla después:</b> Documentos › YOTENGO › doble clic en «Iniciar YOTENGO».</p>
     <p><b>Para actualizarla:</b> vuelve a pegar el mismo renglón. Tus Me gusta y playlists no se borran.</p>
-    <p><b>Necesitas:</b> una Mac y Google Chrome. Por ahora no funciona en Windows.</p>
+    <p><b>Necesitas:</b> una computadora Mac o Windows (no funciona en el celular) y de preferencia Google Chrome.</p>
   </div>
 
   <footer>Hecha por Anggelo Berdejo (El Ñañe) · <a href="https://github.com/anggeloberdejo1-byte/YOTENGO">código</a></footer>
 </main>
 <script>
-  const b = document.getElementById('copiar');
-  b.onclick = async () => {
-    const t = document.getElementById('cmd').textContent;
-    try { await navigator.clipboard.writeText(t); }
-    catch (_) { const r = document.createRange(); r.selectNodeContents(document.getElementById('cmd')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); }
-    b.textContent = '¡Copiado!'; b.classList.add('ok');
-    setTimeout(() => { b.textContent = 'Copiar'; b.classList.remove('ok'); }, 2000);
-  };
+  const tabs = { mac: document.getElementById('tMac'), win: document.getElementById('tWin') };
+  function elegir(cual) {
+    for (const k in tabs) {
+      tabs[k].setAttribute('aria-selected', String(k === cual));
+      document.getElementById(k).hidden = k !== cual;
+    }
+  }
+  tabs.mac.onclick = () => elegir('mac');
+  tabs.win.onclick = () => elegir('win');
+  // Abre directo en la pestaña de la computadora de quien entra
+  if (/Windows/i.test(navigator.userAgent)) elegir('win');
+
+  document.querySelectorAll('.copiar').forEach((b) => {
+    b.onclick = async () => {
+      const code = b.previousElementSibling;
+      try { await navigator.clipboard.writeText(code.textContent); }
+      catch (_) { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); }
+      b.textContent = '¡Copiado!'; b.classList.add('ok');
+      setTimeout(() => { b.textContent = 'Copiar'; b.classList.remove('ok'); }, 2000);
+    };
+  });
 </script>
 </body>
 </html>

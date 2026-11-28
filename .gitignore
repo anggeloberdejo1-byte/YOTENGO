@@ -9,3 +9,6 @@
 !/static/
 !/docs/
 .DS_Store
+!/iniciar-windows.ps1
+!/Iniciar YOTENGO.cmd
+!/.gitattributes

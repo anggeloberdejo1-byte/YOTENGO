@@ -1,8 +1,16 @@
-YOTENGO — tu música de YouTube en tu Mac
+YOTENGO — tu música de YouTube en tu computadora (Mac o Windows)
 Hecha por Anggelo Berdejo (El Ñañe) · @anggelo.berdejo
+Página para instalar: https://anggeloberdejo1-byte.github.io/YOTENGO/
+
+EN WINDOWS
+1. Tecla Windows, escribe "PowerShell" y Enter.
+2. Pega este renglón y dale Enter:
+   irm https://anggeloberdejo1-byte.github.io/YOTENGO/instalar.ps1 | iex
+3. Para abrirla después: doble clic en YOTENGO en el Escritorio.
+(Lo de abajo es para Mac.)
 
 QUÉ NECESITAS
-- Una Mac (por ahora no funciona en Windows).
+- Una Mac o una computadora con Windows.
 - Google Chrome (con tu cuenta de YouTube abierta, opcional, para tus recomendaciones).
 - Internet la primera vez (instala lo que necesita solo; tarda unos minutos).
 
