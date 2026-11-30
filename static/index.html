@@ -129,6 +129,13 @@ svg{flex:none}
 /* =====================================================================
    4. Barra superior y buscador
    ===================================================================== */
+.menu-v{position:fixed;z-index:200;min-width:230px;padding:6px;border-radius:var(--r2);background:var(--fondo-2);
+  border:1px solid var(--linea);box-shadow:0 10px 30px rgba(0,0,0,.22);display:flex;flex-direction:column}
+.menu-v[hidden]{display:none}
+.menu-v button{display:flex;gap:10px;align-items:center;text-align:left;padding:9px 12px;border:0;border-radius:var(--r1);
+  background:none;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+.menu-v button span{width:18px;text-align:center}
+.menu-v button:hover,.menu-v button:focus-visible{background:var(--panel);outline:none}
 .tope{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:var(--e2);height:var(--tope);
   padding:0 var(--e3);padding-left:max(var(--e3),env(safe-area-inset-left));padding-right:max(var(--e3),env(safe-area-inset-right));
   background:var(--fondo);border-bottom:1px solid var(--linea)}
@@ -696,6 +703,9 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
     </form>
     <div class="sug" id="sug" role="listbox"></div>
   </div>
+  <button class="ico" id="bVentana" type="button" title="Ventana nueva de YOTENGO (lo que suena sigue sonando)">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></svg>
+  </button>
   <button class="ico" id="bAjustes" type="button" aria-haspopup="dialog" data-i18n-title="ajustes">
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
   </button>
@@ -1302,6 +1312,50 @@ document.addEventListener('click',e=>{
   if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey){e.stopPropagation();return;}   // la abre el navegador aparte; aquí no se toca
   e.preventDefault();                                                               // clic normal: la toca YOTENGO como siempre
 },true);
+/* ---- Varias ventanas de YOTENGO (como Chrome) ----
+   Clic derecho en una canción: abrirla en una ventana nueva de YOTENGO, sin cortar lo que suena.
+   La ventana nueva la deja lista pero en pausa; cuando le das play en una ventana, las otras se pausan solas. */
+const ventanaNueva=(ruta='/')=>{
+  const w=window.open(ruta,'_blank','popup,width='+Math.min(1280,screen.availWidth-80)+',height='+Math.min(860,screen.availHeight-80)+',left=60,top=40');
+  if(!w)toast('Chrome bloqueó la ventana nueva');
+};
+const conPausa=h=>h+(h.includes('#')?'&':'#')+'p=1';
+$('#bVentana').onclick=()=>ventanaNueva('/');
+const menuV=document.createElement('div');menuV.className='menu-v';menuV.setAttribute('role','menu');menuV.hidden=true;document.body.appendChild(menuV);
+const cerrarMenuV=()=>{menuV.hidden=true;};
+document.addEventListener('contextmenu',e=>{
+  const a=e.target.closest?.('a[href^="/#v="],a[href^="/#tema="]');
+  if(!a||e.shiftKey){cerrarMenuV();return;}   // Shift + clic derecho: el menú normal de Chrome
+  e.preventDefault();
+  const h=a.getAttribute('href');
+  menuV.innerHTML='';
+  [['⧉','Abrir en ventana nueva',()=>ventanaNueva(conPausa(h))],
+   ['↗','Abrir en pestaña de Chrome',()=>{if(!window.open(conPausa(h),'_blank'))toast('Chrome bloqueó la pestaña');}],
+   ['🔗','Copiar enlace',()=>{navigator.clipboard.writeText(location.origin+h).then(()=>toast('Enlace copiado'),()=>{});}]
+  ].forEach(([ic,tx,fn])=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');
+    b.innerHTML=`<span aria-hidden="true">${ic}</span>${tx}`;b.onclick=()=>{cerrarMenuV();fn();};menuV.appendChild(b);});
+  menuV.hidden=false;
+  const r=menuV.getBoundingClientRect();
+  menuV.style.left=Math.min(e.clientX,innerWidth-r.width-8)+'px';
+  menuV.style.top=Math.min(e.clientY,innerHeight-r.height-8)+'px';
+  menuV.querySelector('button').focus({preventScroll:true});
+});
+addEventListener('pointerdown',e=>{if(!menuV.hidden&&!menuV.contains(e.target))cerrarMenuV();},true);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!menuV.hidden)cerrarMenuV();},true);
+addEventListener('scroll',cerrarMenuV,true);addEventListener('blur',cerrarMenuV);
+
+/* Abierta desde otra ventana (#...&p=1): carga la canción pero no suena hasta que le des play */
+let empezarEnPausa=/[#&]p=1\b/.test(location.hash||'');
+const pausarTodo=()=>document.querySelectorAll('video,audio').forEach(el=>{if(!el.paused)el.pause();});
+['pointerdown','keydown'].forEach(ev=>addEventListener(ev,e=>{if(e.isTrusted)empezarEnPausa=false;},true));
+/* Solo una ventana suena a la vez */
+const canalV='BroadcastChannel' in window?new BroadcastChannel('yotengo-suena'):null,yoV=Math.random().toString(36).slice(2);
+canalV&&(canalV.onmessage=e=>{if(e.data&&e.data.suena&&e.data.suena!==yoV)pausarTodo();});
+document.addEventListener('play',e=>{
+  if(empezarEnPausa){e.target.pause();return;}
+  if(canalV&&!e.target.muted&&e.target.volume>0)canalV.postMessage({suena:yoV});   // los videos mudos no cuentan
+},true);
+
 function card(v,clase=''){
   const i=pool.push(v)-1,g=st.likes.has(v.id);
   return `<article class="card ${clase}" data-i="${i}">
@@ -2283,8 +2337,9 @@ const automix=()=>st.config.automix!==false;
 /* Tocar ahora: entra justo después de lo que suena y salta a ella (lo que agregaste a mano se conserva) */
 /* Enlaces compartidos: 127.0.0.1:5055/#v=ID (opcional &t=segundos) abren la canción directo */
 async function abrirDesdeEnlace(){
+  if(/[#&]p=1\b/.test(location.hash||''))empezarEnPausa=true;   // viene de "Abrir en ventana nueva": que no suene sola
   if(/^#tema=/.test(location.hash||'')){
-    const q=new URLSearchParams(location.hash.slice(1)),x={artista:q.get('tema')||'',titulo:q.get('ti')||''};
+    const q=new URLSearchParams(location.hash.slice(1)),x={artista:q.get('tema')||'',titulo:q.get('ti')||''};   // &p=1 se ignora aquí
     history.replaceState(null,'',location.pathname);
     toast('Buscando '+x.titulo+'…');const v=await buscarTema(x);if(v)abrir(v);else toast('No encontré ese tema');
     return;
