@@ -355,6 +355,13 @@ body.con-tab .onda:focus-visible{box-shadow:0 0 0 2px var(--acento);border-radiu
 /* Canal, siguiendo y biblioteca */
 .cabc{display:flex;flex-wrap:wrap;align-items:center;gap:var(--e4);margin-bottom:var(--e6);padding-bottom:var(--e5);border-bottom:1px solid var(--linea)}
 .cabc .tit{flex:1;min-width:min(100%,12ch);margin:0;overflow-wrap:anywhere}
+.cabc-t{flex:1;min-width:min(100%,14ch)}.cabc-t .ct{margin:4px 0 0;color:var(--tinta-2,inherit);opacity:.75}
+.av-foto{width:88px;height:88px;border-radius:50%;object-fit:cover;flex:none}
+.banner-c{height:clamp(80px,16vw,190px);border-radius:var(--r2);background:center/cover no-repeat;margin-bottom:var(--e5)}
+.desc-c{margin-top:6px;font-size:14px;opacity:.8;max-width:80ch}.desc-c summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desc-c p{white-space:pre-line;margin:8px 0 0}
+.chip small{opacity:.6;margin-left:4px}
+.nota-c{font-size:14px;opacity:.7;margin:0 0 var(--e5)}
 .lista-c{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:0 var(--e5);list-style:none;margin:0;padding:0}
 .lista-c li{display:flex;align-items:center;gap:var(--e3);padding:var(--e3) 0;border-top:1px solid var(--linea)}
 .lista-c .lnk{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1532,7 +1539,7 @@ async function vistaAlbum(cid){
   marcar('album:'+cid);
   const base=albumesPool.find(a=>a.id===cid);
   const cab=a=>botonAtras()+`<header class="cabpl"><div class="portada">${a.portada?`<img src="${esc(a.portada)}" alt="" width="600" height="600" decoding="async">`:''}</div>
-    <div><p class="ojo">${t('album')}${a.anio?' · '+a.anio:''}${a.genero?' · '+esc(a.genero):''}</p><h1 class="tit">${esc(a.titulo)}</h1>
+    <div><p class="ojo">${(a.lista||(base&&base.lista))?'Playlist':t('album')}${a.anio?' · '+a.anio:''}${a.genero?' · '+esc(a.genero):''}</p><h1 class="tit">${esc(a.titulo)}</h1>
      <p class="ct"><button class="lnk" type="button" data-artista="${esc(a.artista)}" style="font-weight:700;color:var(--tinta)">${esc(a.artista)}</button>${a.canciones?' · '+textoCanciones(a.canciones.length)+(a.duracion_total?' · '+durLarga(a.duracion_total):''):a.pistas?' · '+textoCanciones(a.pistas):''}</p></div>
     <div class="bot">${a.canciones?`<button class="btn pri" type="button" data-alba="todo">${svg(I.play,15,'currentColor')} ${t('reproducirTodo')}</button><button class="btn" type="button" data-alba="mezcla">${svg(I.aleatorio,16)} ${t('aleatorio')}</button><button class="btn" type="button" data-alba="guardar">${svg(I.marcador,16)} ${t('guardarComoPl')}</button><button class="btn" type="button" data-alba="mp3">${svg(I.biblioteca,16)} ${t('bajarAlbum')}</button>`:''}</div></header>`;
   if(base)pintar(cab(base)+`<p class="vacio" role="status"><span class="spin spin-o" aria-hidden="true"></span><br>${t('buscandoCanciones')}</p>`,base.titulo);
@@ -1601,17 +1608,81 @@ function menuPista(v,x,y){
     cerrarMenu(true);
     if(a==='despues')agregarCola(v,true);if(a==='cola')agregarCola(v,false);if(a==='like')like(v);if(a==='mp3')bajar(v,'mp3',320);};
 }
+/* ---- Página del canal / artista, ordenada como en YouTube pero más completa ----
+   Pestañas: Todo · Videos · Más vistos · En vivo · Playlists (incluye sus favoritos) · Lanzamientos · Discos (tiendas de música) */
+const normC=x=>(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9ñ]+/g,' ').trim();
+let canalD=null,canalTab='todo',canalDiscos=null,canalMasN=60,canalCargando=false;
+const nombreLimpio=n=>(n||'').replace(/\s*[\[(][^\])]*[\])]/g,' ').replace(/\s*-\s*Topic$/i,'').replace(/VEVO$/,'').replace(/\b(official|oficial)\b/gi,'').replace(/\s+/g,' ').trim()||n;
 async function canal(nombre,url){
   if(!sinSalto)apuntar({v:'canal',nombre,url:url||null});
-  marcar('');pool=[];vista='canal:'+nombre;
-  const cab=()=>botonAtras()+`<header class="cabc">${avatar(nombre,72)}<h1 class="tit">${esc(nombre)}</h1>
-    <button class="btn ${sigo(nombre)?'':'pri'}" type="button" aria-pressed="${sigo(nombre)}" data-seguircab="${esc(nombre)}" data-url="${esc(url||'')}">${sigo(nombre)?t('siguiendoB'):'+ '+t('seguir')}</button></header>`;
-  if(!sinSalto)pintar(cab()+'<div class="rejilla" aria-hidden="true">'+'<div><div class="esq a"></div><div class="esq b"></div></div>'.repeat(8)+'</div>',nombre);
-  const d=await api('/api/canal?nombre='+encodeURIComponent(nombre)+(url?'&url='+encodeURIComponent(url):''));
+  marcar('');pool=[];vista='canal:'+nombre;canalTab='todo';canalDiscos=null;canalMasN=60;
+  canalD={nombre,url,cargando:true,videos:[],envivo:[],playlists:[],lanzamientos:[]};
+  if(!sinSalto)pintar(cabCanal()+'<div class="rejilla" aria-hidden="true">'+'<div><div class="esq a"></div><div class="esq b"></div></div>'.repeat(8)+'</div>',nombre);
+  const qs='nombre='+encodeURIComponent(nombre)+(url?'&url='+encodeURIComponent(url):'');
+  api('/api/albumes?q='+encodeURIComponent(nombreLimpio(nombre))).then(d=>{
+    if(vista!=='canal:'+nombre)return;
+    canalDiscos=(Array.isArray(d)?d:[]).filter(a=>a.del_artista);pintarCanal();
+  }).catch(()=>{canalDiscos=[];});
+  let d;try{d=await api('/api/canal/todo?'+qs);}catch(e){d={error:String(e)};}
   if(vista!=='canal:'+nombre)return;
-  pool=[];const previo=sinSalto;sinSalto=true;
-  pintar(cab()+(d.error?`<p class="aviso">${esc(d.error)}</p>`:rejilla(d)),nombre);sinSalto=previo;
+  canalD=d.error?{nombre,url,error:d.error,videos:[],envivo:[],playlists:[],lanzamientos:[]}:d;
+  canalD.nombre=nombre;canalD.url=canalD.url||url;
+  pintarCanal();
 }
+function cabCanal(){
+  const d=canalD,n=d.nombre,u=d.url||'';
+  const foto=d.foto?`<img class="av-foto" src="${esc(d.foto)}" alt="" width="88" height="88" decoding="async">`:avatar(n,88);
+  const extra=[d.suscriptores?vistas(d.suscriptores).replace(/vistas|views|visualizações/,'').trim()+' suscriptores':'',
+    d.videos&&d.videos.length?(d.videos.length>=canalMasN?canalMasN+'+':d.videos.length)+' videos':'',
+    d.playlists&&d.playlists.length?d.playlists.length+' playlists':''].filter(Boolean).join(' · ');
+  return botonAtras()+(d.banner?`<div class="banner-c" style="background-image:url('${esc(d.banner)}')"></div>`:'')+
+   `<header class="cabc">${foto}<div class="cabc-t"><h1 class="tit">${esc(n)}</h1>${extra?`<p class="ct">${esc(extra)}</p>`:''}
+     ${d.descripcion?`<details class="desc-c"><summary>${esc(d.descripcion.split('\n')[0].slice(0,140))}</summary><p>${esc(d.descripcion)}</p></details>`:''}</div>
+    <button class="btn ${sigo(n)?'':'pri'}" type="button" aria-pressed="${sigo(n)}" data-seguircab="${esc(n)}" data-url="${esc(u)}">${sigo(n)?t('siguiendoB'):'+ '+t('seguir')}</button></header>`;
+}
+function pintarCanal(){
+  const d=canalD;if(!d)return;
+  pool=[];
+  const masVistos=(d.videos||[]).filter(v=>v.vistas).slice().sort((a,b)=>(b.vistas||0)-(a.vistas||0));
+  const discos=canalDiscos||[];
+  (d.lanzamientos||[]).forEach(l=>{if(l.portada)return;const k=normC(l.titulo);   // portada y año sacados de la tienda de música
+    const m=discos.find(x=>normC(x.titulo.replace(/\s-\s(Single|EP)$/,''))===k);if(m){l.portada=m.portada;l.anio=l.anio||m.anio;}});
+  [...(d.playlists||[]),...(d.lanzamientos||[]),...discos].forEach(a=>{if(!albumesPool.some(x=>x.id===a.id))albumesPool.push(a);});
+  const tabs=[['todo','Todo',1],['videos','Videos',d.videos.length],['vistos','Más vistos',masVistos.length>3],['envivo','En vivo',d.envivo.length],
+    ['playlists','Playlists',d.playlists.length],['lanz','Lanzamientos',d.lanzamientos.length],['discos','Discos',discos.length]].filter(x=>x[2]);
+  if(!tabs.some(x=>x[0]===canalTab))canalTab='todo';
+  let h=cabCanal()+`<div class="chips" role="group" aria-label="Secciones del canal">${tabs.map(x=>`<button class="chip" type="button" aria-pressed="${canalTab===x[0]}" data-ctab="${x[0]}">${x[1]}${x[0]!=='todo'&&typeof x[2]==='number'?` <small>${x[2]}</small>`:''}</button>`).join('')}</div>`;
+  if(d.error)h+=`<p class="aviso">${esc(d.error)}</p>`;
+  const verTodos=k=>`<button class="lnk" type="button" data-ctab="${k}">${t('verTodos')}</button>`;
+  const fila=(tit,k,l,max)=>l.length?`<section class="est"><div class="cab"><h2>${tit}</h2>${l.length>max?verTodos(k):''}</div><div class="fila fila-alb">${l.slice(0,max).map(tarjetaAlbum).join('')}</div></section>`:'';
+  const grilla=(tit,k,l,max)=>l.length?`<section class="est"><div class="cab"><h2>${tit}</h2>${l.length>max?verTodos(k):''}</div>${rejilla(l.slice(0,max))}</section>`:'';
+  const notaDiscos=`<p class="nota-c">Discos de «${esc(nombreLimpio(d.nombre))}» en las tiendas de música (Apple Music y Deezer). Si alguno es de otro artista con el mismo nombre, ignóralo.</p>`;
+  const gruposDiscos=()=>[['album','gAlbumes'],['ep','gEP'],['single','gSencillos']].map(([k,tt])=>[t(tt),discos.filter(a=>a.tipo===k)]).filter(g=>g[1].length);
+  if(canalTab==='todo'){
+    if(d.cargando)h+='<div class="rejilla" aria-hidden="true">'+'<div><div class="esq a"></div><div class="esq b"></div></div>'.repeat(8)+'</div>';
+    h+=grilla('Videos','videos',d.videos,8)+fila('Playlists','playlists',d.playlists,12)+fila('Lanzamientos','lanz',d.lanzamientos,12)+
+       grilla('En vivo','envivo',d.envivo,4)+(discos.length?fila('Discos en tiendas de música','discos',discos,12):'')+grilla('Más vistos','vistos',masVistos,4);
+    if(!d.cargando&&!d.videos.length&&!d.error)h+=`<p class="vacio">${t('sinNada')}</p>`;
+  }else if(canalTab==='videos'){
+    h+=rejilla(d.videos);
+    if(d.url&&!/soundcloud/.test(d.url)&&d.videos.length>=canalMasN)h+=`<p style="text-align:center;margin:var(--e6) 0"><button class="btn" type="button" id="canalMas"${canalCargando?' disabled':''}>${canalCargando?t('cargandoMas'):t('cargarMas')}</button></p>`;
+  }else if(canalTab==='vistos')h+=rejilla(masVistos);
+  else if(canalTab==='envivo')h+=rejilla(d.envivo);
+  else if(canalTab==='playlists')h+=`<div class="albs">${d.playlists.map(tarjetaAlbum).join('')}</div>`;
+  else if(canalTab==='lanz')h+=`<div class="albs">${d.lanzamientos.map(tarjetaAlbum).join('')}</div>`;
+  else if(canalTab==='discos')h+=notaDiscos+gruposDiscos().map(([tt,l])=>`<section class="est"><div class="cab"><h2>${tt}</h2></div><div class="albs">${l.map(tarjetaAlbum).join('')}</div></section>`).join('');
+  const previo=sinSalto;sinSalto=true;pintar(h,d.nombre);sinSalto=previo;
+}
+document.addEventListener('click',async e=>{
+  let b;
+  if(b=e.target.closest('[data-ctab]')){canalTab=b.dataset.ctab;pintarCanal();scrollTo({top:0});return;}
+  if(e.target.closest('#canalMas')&&canalD&&!canalCargando){
+    const d=canalD,yo=vista;canalCargando=true;canalMasN+=120;pintarCanal();
+    try{const r=await api('/api/canal/mas?n='+canalMasN+'&nombre='+encodeURIComponent(d.nombre)+(d.url?'&url='+encodeURIComponent(d.url):''));
+      if(Array.isArray(r)&&r.length){const ya=new Set(d.videos.map(v=>v.id));d.videos=d.videos.concat(r.filter(v=>!ya.has(v.id)));}}catch(_){}
+    canalCargando=false;if(vista===yo){const y=scrollY;pintarCanal();scrollTo(0,y);}
+  }
+});
 async function mio(k){
   marcar(k);pool=[];
   if(k==='siguiendo'){
@@ -1670,7 +1741,7 @@ function rerender(){
   sinSalto=true;
   if(vista==='inicio'&&datosInicio)pintarInicio();
   else if(vista==='buscar')busq?pintarBusqueda():buscar(ultimaBusqueda);
-  else if(vista.startsWith('canal:'))canal(vista.slice(6));
+  else if(vista.startsWith('canal:')){if(canalD&&canalD.nombre===vista.slice(6))pintarCanal();else canal(vista.slice(6));}
   else if(vista)ir(vista);
   setTimeout(()=>sinSalto=false,0);
 }

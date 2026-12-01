@@ -556,7 +556,7 @@ def videos_canal(nombre, url=None, n=12):
             except Exception:
                 pass
         return (r or todos)[:n]                          # artista sin canal propio: lo que hay de él
-    return con_cache(("c", nombre.lower(), url or ""), f, ttl=3600)
+    return con_cache(("c", nombre.lower(), url or "", n), f, ttl=3600)
 
 
 FEEDS = {"suscripciones": ":ytsubs", "historial": ":ythis", "ver_mas_tarde": ":ytwatchlater",
@@ -2742,6 +2742,101 @@ def api_canal():
         url = s and s.get("canal_url")
     try:
         return jsonify(videos_canal(nombre, url, 30))
+    except Exception as e:
+        return jsonify({"error": str(e)[:200]}), 500
+
+
+def _lista_tab(url, n=60):
+    """Las playlists o lanzamientos de una pestaña del canal, como 'álbumes' que se abren aquí mismo."""
+    opts = opciones_base()
+    opts.update({"skip_download": True, "extract_flat": True, "playlistend": n})
+    with yt_dlp.YoutubeDL(opts) as y:
+        info = y.extract_info(url, download=False)
+    out = []
+    for e in (info or {}).get("entries") or []:
+        lid = e.get("id") or ""
+        if not lid or len(lid) == 11:
+            continue
+        fotos = [x for x in (e.get("thumbnails") or []) if x.get("url")]
+        foto = max(fotos, key=lambda x: x.get("width") or 0)["url"] if fotos else None
+        purl = f"https://www.youtube.com/playlist?list={lid}"
+        out.append({"id": "yt-" + base64.urlsafe_b64encode(purl.encode()).decode().rstrip("="),
+                    "lista": lid, "titulo": e.get("title") or lid, "portada": foto,
+                    "pistas": e.get("playlist_count") or 0, "anio": "", "genero": "", "fuente": "youtube",
+                    "favoritos": lid.startswith(("FL", "LL"))})
+    return out, info or {}
+
+
+def canal_completo(nombre, url):
+    """Todo lo de un canal, como en YouTube pero más completo: foto, suscriptores, descripción,
+    videos, en vivo, playlists que armó (y sus favoritos) y lanzamientos."""
+    videos = videos_canal(nombre, url, 60)
+    if not url:
+        url = next((v.get("canal_url") for v in videos if v.get("canal_url") and
+                    (v.get("canal") or "").lower() in (nombre.lower(), nombre.lower() + " - topic")), None)
+    r = {"nombre": nombre, "url": url, "videos": videos, "envivo": [], "playlists": [], "lanzamientos": [],
+         "foto": None, "banner": None, "suscriptores": None, "descripcion": ""}
+    if not url or "youtube.com" not in url:
+        return r
+    base = url.rstrip("/")
+
+    def info_pl():
+        return _lista_tab(base + "/playlists", 100)
+
+    def lanz():
+        return _lista_tab(base + "/releases", 100)[0]
+
+    def vivo():
+        return extraer(base + "/streams", n=30)
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        fp, fl, fv = ex.submit(info_pl), ex.submit(lanz), ex.submit(vivo)
+        try:
+            pls, info = fp.result()
+            for pl in pls:
+                pl["artista"] = nombre
+                if pl["favoritos"]:
+                    pl["titulo"] = "Sus favoritos (lo que le gustó)"
+            r["playlists"] = sorted(pls, key=lambda x: not x["favoritos"])
+            fotos = info.get("thumbnails") or []
+            av = next((x["url"] for x in fotos if x.get("id") == "avatar_uncropped"), None) or \
+                next((x["url"] for x in fotos if x.get("width") and x.get("width") == x.get("height")), None)
+            r["foto"] = av
+            r["banner"] = next((x["url"] for x in fotos if x.get("id") == "banner_uncropped"), None)
+            r["suscriptores"] = info.get("channel_follower_count")
+            r["descripcion"] = (info.get("description") or "")[:1500]
+        except Exception:
+            pass
+        try:
+            r["lanzamientos"] = [dict(x, artista=nombre) for x in fl.result()]
+        except Exception:
+            pass
+        try:
+            r["envivo"] = fv.result()
+        except Exception:
+            pass
+    return r
+
+
+@app.get("/api/canal/todo")
+def api_canal_todo():
+    nombre, url = request.args.get("nombre", ""), request.args.get("url") or None
+    if not url:
+        s = next((s for s in perfil["siguiendo"] if s["nombre"] == nombre), None)
+        url = s and s.get("canal_url")
+    try:
+        return jsonify(con_cache(("ct", nombre.lower(), url or ""), lambda: canal_completo(nombre, url), ttl=3600))
+    except Exception as e:
+        return jsonify({"error": str(e)[:200]}), 500
+
+
+@app.get("/api/canal/mas")
+def api_canal_mas():
+    """Más videos del canal (para 'Cargar más')."""
+    nombre, url = request.args.get("nombre", ""), request.args.get("url") or None
+    n = max(60, min(600, int(request.args.get("n") or 120)))
+    try:
+        return jsonify(videos_canal(nombre, url, n))
     except Exception as e:
         return jsonify({"error": str(e)[:200]}), 500
 
