@@ -1804,11 +1804,14 @@ def api_album(cid):
         fotos = [x for x in (info.get("thumbnails") or []) if x.get("url")]
         foto = max(fotos, key=lambda x: (x.get("width") or 0))["url"] if fotos else (vids[0]["miniatura"] if vids else None)
         titulo = re.sub(r"^Album\s*-\s*", "", info.get("title") or "")
-        alb = {"id": cid, "titulo": titulo, "artista": artista, "anio": str(info.get("release_year") or ""),
+        lid = id_lista(url) or ""
+        es_pl = bool(lid) and not lid.startswith("OLAK5uy_")      # playlist: cada canción es de su propio artista
+        de = (lambda v: re.sub(r"\s*-\s*Topic$", "", v["canal"] or "") or artista) if es_pl else (lambda v: artista or v["canal"])
+        alb = {"id": cid, "lista": lid if es_pl else "", "titulo": titulo, "artista": artista, "anio": str(info.get("release_year") or ""),
                "portada": foto, "genero": "", "explicito": False, "pistas": len(vids), "fuente": "youtube",
-               "canciones": [{"n": k + 1, "disco": 1, "titulo": v["titulo"], "artista": artista or v["canal"],
-                              "canal": artista or v["canal"], "id": v["id"], "duracion": v.get("duracion"),
-                              "miniatura": foto or v["miniatura"]} for k, v in enumerate(vids)]}
+               "canciones": [{"n": k + 1, "disco": 1, "titulo": v["titulo"], "artista": de(v),
+                              "canal": de(v), "id": v["id"], "duracion": v.get("duracion"),
+                              "miniatura": v["miniatura"] if es_pl else foto or v["miniatura"]} for k, v in enumerate(vids)]}
         alb["duracion_total"] = sum(c["duracion"] or 0 for c in alb["canciones"])
         cache_album[cid] = (time.time(), alb)
         precalentar([c["id"] for c in alb["canciones"][:2]])
