@@ -431,7 +431,9 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
 .vistas{position:absolute;top:var(--e3);right:var(--e3);display:flex;gap:var(--e1);transition:opacity var(--dur)}
 .vistas button{width:32px;height:32px;border-radius:4px;background:rgba(12,11,10,.72);color:#fff;font-size:var(--t-xs);font-weight:700;transition:background var(--dur),color var(--dur)}
 .vistas button:hover{background:var(--acento);color:var(--sobre-acento)}
-@media (hover:hover){.vistas{opacity:0}.reprod:hover .vistas,.vistas:focus-within{opacity:1}}
+/* Arriba (calidad, T, F, ?) sale y se esconde junto con los controles de abajo */
+.insignia{transition:opacity .25s}
+.reprod.quieto .vistas,.reprod.quieto .insignia{opacity:0;pointer-events:none}
 .cargando,.fallo{position:absolute;inset:0;display:none;place-items:center;place-content:center;gap:var(--e4);padding:var(--e5);background:rgba(0,0,0,.6);color:#fff;text-align:center}
 .cargando{pointer-events:none}
 .cargando.on,.fallo.on{display:grid}
@@ -1274,7 +1276,7 @@ addEventListener('DOMContentLoaded',()=>{   // cuando ya existen P(), M() y el r
   addEventListener('resize',altoCtl);document.addEventListener('fullscreenchange',()=>setTimeout(altoCtl,100));
   addEventListener('keydown',e=>{if(e.key==='Tab')document.body.classList.add('con-tab');},true);
   addEventListener('pointerdown',()=>document.body.classList.remove('con-tab'),true);
-  const despertar=()=>{altoCtl();rep_.classList.remove('quieto');clearTimeout(quieto);quieto=setTimeout(()=>{const c=rep_.querySelector('.ctl');if(!onda.arrastra&&!(c&&c.matches(':hover'))&&!rep_.querySelector('.ctl :focus-visible'))rep_.classList.add('quieto');else despertar();},M().paused?1300:2600);};
+  const despertar=()=>{altoCtl();rep_.classList.remove('quieto');clearTimeout(quieto);quieto=setTimeout(()=>{const c=rep_.querySelector('.ctl'),v=rep_.querySelector('.vistas');if(!onda.arrastra&&!(c&&c.matches(':hover'))&&!(v&&v.matches(':hover'))&&!rep_.querySelector('.ctl :focus-visible,.vistas :focus-visible'))rep_.classList.add('quieto');else despertar();},M().paused?1300:2600);};
   rep_.addEventListener('pointermove',despertar);rep_.addEventListener('pointerdown',despertar);
   for(const x of [P(),A()]){x.addEventListener('play',despertar);x.addEventListener('pause',despertar);x.addEventListener('seeked',despertar);}
   addEventListener('keydown',e=>{if($('#modal').classList.contains('on'))despertar();},true);
