@@ -426,14 +426,16 @@ body.con-tab .onda:focus-visible{box-shadow:0 0 0 2px var(--acento);border-radiu
 video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,0,0,.76);color:#fff}
 .estsub{position:absolute;top:var(--e3);right:var(--e3);display:none;align-items:center;gap:6px;max-width:70%;padding:4px 10px;border-radius:999px;background:rgba(12,11,10,.78);color:#fff;font-size:var(--t-xs);font-weight:600;pointer-events:none;z-index:3}
 .estsub.on{display:flex}.estsub .spin{width:10px;height:10px;border-width:2px}
-.insignia{position:absolute;top:var(--e3);left:var(--e3);display:none;padding:3px 8px;border-radius:4px;background:rgba(12,11,10,.72);color:#fff;font-size:var(--t-xs);font-weight:700;letter-spacing:.04em;pointer-events:none}
+.arriba{position:absolute;top:var(--e3);left:var(--e3);right:150px;display:flex;align-items:center;gap:var(--e2);min-width:0;pointer-events:none;transition:opacity .25s}
+.vtit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-weight:600;font-size:var(--t-sm);text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.modal.pip .vtit{display:none}
+.insignia{flex:none;display:none;padding:3px 8px;border-radius:4px;background:rgba(12,11,10,.72);color:#fff;font-size:var(--t-xs);font-weight:700;letter-spacing:.04em;pointer-events:none}
 .insignia.on{display:block}
 .vistas{position:absolute;top:var(--e3);right:var(--e3);display:flex;gap:var(--e1);transition:opacity var(--dur)}
 .vistas button{width:32px;height:32px;border-radius:4px;background:rgba(12,11,10,.72);color:#fff;font-size:var(--t-xs);font-weight:700;transition:background var(--dur),color var(--dur)}
 .vistas button:hover{background:var(--acento);color:var(--sobre-acento)}
 /* Arriba (calidad, T, F, ?) sale y se esconde junto con los controles de abajo */
-.insignia{transition:opacity .25s}
-.reprod.quieto .vistas,.reprod.quieto .insignia{opacity:0;pointer-events:none}
+.reprod.quieto .vistas,.reprod.quieto .arriba{opacity:0;pointer-events:none}
 .cargando,.fallo{position:absolute;inset:0;display:none;place-items:center;place-content:center;gap:var(--e4);padding:var(--e5);background:rgba(0,0,0,.6);color:#fff;text-align:center}
 .cargando{pointer-events:none}
 .cargando.on,.fallo.on{display:grid}
@@ -738,7 +740,7 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
     <div class="reprod">
       <video id="player" autoplay playsinline></video>
       <audio id="pista" preload="auto"></audio>
-      <div class="insignia" id="insignia"></div>
+      <div class="arriba"><div class="insignia" id="insignia"></div><span class="vtit" id="vtit"></span></div>
       <div class="estsub" id="estsub" role="status" aria-live="polite"></div>
       <div class="vistas">
         <button id="vTeatro" type="button" data-i18n-title="aTeatro">T</button>
@@ -2816,6 +2818,8 @@ $('#eq').addEventListener('input',e=>{
   $$('#eqPre [data-eqpre]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.eqpre===actual));
 });
 
+/* El nombre del video también arriba, al lado de la calidad */
+new MutationObserver(()=>{$('#vtit').textContent=$('#mt').textContent;}).observe($('#mt'),{childList:true,characterData:true,subtree:true});
 /* ---- Modos de pantalla y atajos ---- */
 function pantallaCompleta(){document.fullscreenElement?document.exitFullscreen():$('.reprod').requestFullscreen().catch(()=>{});}
 /* Dos tamaños: T (el normal) y F (pantalla completa). El chiquito solo sale para seguir navegando; T lo devuelve */
