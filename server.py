@@ -2578,13 +2578,12 @@ def _trabajo_trans(ident, destino):
                 except Exception:
                     est["sin_traducir"] = True                 # quedan en el idioma original
             with _trans_lock:
-                est["frases"].extend(frases)
-                est["frases"].sort(key=lambda x: x[0])
+                est["frases"].extend(frases)        # sin reordenar: la app pide "desde la frase n" y no debe recibir repetidas
                 est["hechas"].add(k)
                 est["progreso"] = len(est["hechas"]) / n
                 est["version"] += 1
             _archivo_gen(ident, destino).write_text(json.dumps(
-                {"frases": est["frases"], "hechas": sorted(est["hechas"]), "idioma": est["idioma"], "total": n,
+                {"frases": sorted(est["frases"], key=lambda x: x[0]), "hechas": sorted(est["hechas"]), "idioma": est["idioma"], "total": n,
                  "duracion": total}, ensure_ascii=False))
         est["estado"] = "listo"
         tmp.unlink(missing_ok=True)

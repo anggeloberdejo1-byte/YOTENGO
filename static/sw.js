@@ -1,6 +1,6 @@
 /* YOTENGO — trabajador de la app: la deja abrir sin internet y sirve las canciones guardadas en el celular */
-const SHELL = 'yotengo-shell-v44';
-const DATOS = 'yotengo-datos-v44';
+const SHELL = 'yotengo-shell-v45';
+const DATOS = 'yotengo-datos-v45';
 const AUDIO = 'yotengo-audio';            // las canciones descargadas; no se borra al actualizar la app
 const BASICOS = ['/', '/manifest.json', '/icono-180.png', '/icono-192.png', '/icono-512.png'];
 
