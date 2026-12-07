@@ -3148,6 +3148,10 @@ def api_importar_playlist():
     lid = id_lista((d.get("url") or "").strip())
     if not lid:
         return jsonify({"error": "enlace"}), 400
+    origen = f"https://www.youtube.com/playlist?list={lid}"
+    ya = next((x for x in perfil["playlists"] if x.get("origen") == origen), None)
+    if ya:                                    # ya la importaste: no se crea otra igual
+        return jsonify({"existe": ya["id"], "nombre": ya["nombre"]})
     try:
         opts = opciones_base(con_cuenta=True)
         opts.update({"skip_download": True, "extract_flat": "in_playlist", "playlistend": 1000})
