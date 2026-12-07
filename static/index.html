@@ -1358,12 +1358,12 @@ $('#bVentana').onclick=()=>ventanaNueva('/');
 const menuV=document.createElement('div');menuV.className='menu-v';menuV.setAttribute('role','menu');menuV.hidden=true;document.body.appendChild(menuV);
 const cerrarMenuV=()=>{menuV.hidden=true;};
 /* Enlace de lo que se tocó con clic derecho: canciones, canales/artistas, secciones de la barra, playlists, álbumes */
-const enlaceCanal=(n,u)=>'/#canal='+encodeURIComponent(n)+(u?'&cu='+encodeURIComponent(u):'');
+const enlaceCanal=(n,u,vid)=>'/#canal='+encodeURIComponent(n)+(u?'&cu='+encodeURIComponent(u):vid&&/^[\w-]{11}$/.test(vid)?'&cv='+vid:'');
 function enlaceDe(x){
   let el;
   if(el=x.closest('a[href^="/#v="],a[href^="/#tema="]'))return conPausa(el.getAttribute('href'));
-  if(x.closest('#mc')){const v=enModal;return sinCanal(v)?null:enlaceCanal(v.canal,v.canal_url);}
-  if(el=x.closest('[data-i] [data-ircanal]')){const v=vDe(el);return v&&v.canal?enlaceCanal(v.canal,v.canal_url):null;}
+  if(x.closest('#mc')){const v=enModal;return sinCanal(v)?null:enlaceCanal(v.canal,v.canal_url,v.id);}
+  if(el=x.closest('[data-i] [data-ircanal]')){const v=vDe(el);return v&&v.canal?enlaceCanal(v.canal,v.canal_url,v.id):null;}
   if(el=x.closest('[data-canal]'))return enlaceCanal(el.dataset.canal,el.dataset.url);
   if(el=x.closest('[data-v]'))return '/#ir='+encodeURIComponent(el.dataset.v);
   if(el=x.closest('[data-sug]'))return '/#q='+encodeURIComponent(el.dataset.sug);
@@ -1665,14 +1665,15 @@ function menuPista(v,x,y){
 /* ---- Página del canal / artista, ordenada como en YouTube pero más completa ----
    Pestañas: Todo · Videos · Más vistos · En vivo · Playlists (incluye sus favoritos) · Lanzamientos · Discos (tiendas de música) */
 const normC=x=>(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9ñ]+/g,' ').trim();
-let canalD=null,canalTab='todo',canalDiscos=null,canalMasN=60,canalCargando=false;
+let canalD=null,canalTab='todo',canalDiscos=null,canalMasN=60,canalCargando=false,canalVid=null;
 const nombreLimpio=n=>(n||'').replace(/\s*[\[(][^\])]*[\])]/g,' ').replace(/\s*-\s*Topic$/i,'').replace(/VEVO$/,'').replace(/\b(official|oficial)\b/gi,'').replace(/\s+/g,' ').trim()||n;
-async function canal(nombre,url){
-  if(!sinSalto)apuntar({v:'canal',nombre,url:url||null});
+async function canal(nombre,url,vid){
+  vid=!url&&/^[\w-]{11}$/.test(vid||'')?vid:null;          // sin enlace del canal: se saca del video
+  if(!sinSalto)apuntar({v:'canal',nombre,url:url||null,vid});
   marcar('');pool=[];vista='canal:'+nombre;canalTab='todo';canalDiscos=null;canalMasN=60;
   canalD={nombre,url,cargando:true,videos:[],envivo:[],playlists:[],lanzamientos:[]};
   if(!sinSalto)pintar(cabCanal()+'<div class="rejilla" aria-hidden="true">'+'<div><div class="esq a"></div><div class="esq b"></div></div>'.repeat(8)+'</div>',nombre);
-  const qs='nombre='+encodeURIComponent(nombre)+(url?'&url='+encodeURIComponent(url):'');
+  const qs='nombre='+encodeURIComponent(nombre)+(url?'&url='+encodeURIComponent(url):'')+(vid?'&vid='+vid:'');canalVid=vid;
   api('/api/albumes?q='+encodeURIComponent(nombreLimpio(nombre))).then(d=>{
     if(vista!=='canal:'+nombre)return;
     canalDiscos=(Array.isArray(d)?d:[]).filter(a=>a.del_artista);pintarCanal();
@@ -1732,7 +1733,7 @@ document.addEventListener('click',async e=>{
   if(b=e.target.closest('[data-ctab]')){canalTab=b.dataset.ctab;pintarCanal();scrollTo({top:0});return;}
   if(e.target.closest('#canalMas')&&canalD&&!canalCargando){
     const d=canalD,yo=vista;canalCargando=true;canalMasN+=120;pintarCanal();
-    try{const r=await api('/api/canal/mas?n='+canalMasN+'&nombre='+encodeURIComponent(d.nombre)+(d.url?'&url='+encodeURIComponent(d.url):''));
+    try{const r=await api('/api/canal/mas?n='+canalMasN+'&nombre='+encodeURIComponent(d.nombre)+(d.url?'&url='+encodeURIComponent(d.url):canalVid?'&vid='+canalVid:''));
       if(Array.isArray(r)&&r.length){const ya=new Set(d.videos.map(v=>v.id));d.videos=d.videos.concat(r.filter(v=>!ya.has(v.id)));}}catch(_){}
     canalCargando=false;if(vista===yo){const y=scrollY;pintarCanal();scrollTo(0,y);}
   }
@@ -1783,7 +1784,7 @@ addEventListener('popstate',e=>{
     if(st_.v==='buscar'){
       if(busq&&busq.q===st_.q){vista='buscar';marcar('');vista='buscar';$('#q').value=st_.q;ultimaBusqueda=st_.q;pintarBusqueda(true);}
       else buscar(st_.q);
-    }else if(st_.v==='canal')canal(st_.nombre,st_.url);
+    }else if(st_.v==='canal')canal(st_.nombre,st_.url,st_.vid);
     else if(st_.v==='pelisq')vistaPelisLista(null,st_.q);
     else ir(st_.v);
   }finally{desdeHist=false;}
@@ -1875,7 +1876,7 @@ function menuMas(v,el,x,y){
     if(a==='cola')agregarCola(v,false);
     if(a==='like')like(v);
     if(a==='seguir')seguir(v.canal,v.canal_url);
-    if(a==='canal')canal(v.canal,v.canal_url);
+    if(a==='canal')canal(v.canal,v.canal_url,v.id);
     if(a==='mp3'||a==='mp4')bajar(v,a,a==='mp3'?320:1080);
     if(a==='ocultar'){api('/api/evento',{tipo:'ocultar',...v});el.closest('.card').hidden=true;toast(t('tOculto'));}};
 }
@@ -2524,7 +2525,7 @@ async function abrirDesdeEnlace(){
   if(/^#(ir|canal|q)=/.test(location.hash||'')){   // abierta con clic derecho › ventana nueva: sección, canal o búsqueda
     const q=new URLSearchParams(location.hash.slice(1));
     history.replaceState(null,'',location.pathname);
-    if(q.has('ir'))ir(q.get('ir'));else if(q.has('canal'))canal(q.get('canal'),q.get('cu')||null);else buscar(q.get('q'));
+    if(q.has('ir'))ir(q.get('ir'));else if(q.has('canal'))canal(q.get('canal'),q.get('cu')||null,q.get('cv'));else buscar(q.get('q'));
     return;
   }
   if(/^#tema=/.test(location.hash||'')){
@@ -2906,7 +2907,7 @@ function pintarCanalModal(v){const b=$('#mc');b.textContent=v.canal||'';b.disabl
 $('#mc').onclick=()=>{
   const v=enModal;if(sinCanal(v))return;
   if(!$('#modal').classList.contains('pip'))modoMini();
-  canal(v.canal,v.canal_url||null);
+  canal(v.canal,v.canal_url||null,v.id);
 };
 function modoMini(){
   if(document.fullscreenElement)document.exitFullscreen();
@@ -3105,7 +3106,7 @@ document.addEventListener('click',e=>{
   if(el=x.closest('[data-dp]')){const c=el.closest('[data-i]');abrirDP(c?vDe(el):enModal);return;}
   if(el=x.closest('[data-i] [data-dl]')){menuDescarga(vDe(el),...punto(e,el),el.dataset.dl);return;}
   if(el=x.closest('[data-i] [data-more]')){menuMas(vDe(el),el,...punto(e,el));return;}
-  if(el=x.closest('[data-i] [data-ircanal]')){const v=vDe(el);canal(v.canal,v.canal_url);return;}
+  if(el=x.closest('[data-i] [data-ircanal]')){const v=vDe(el);canal(v.canal,v.canal_url,v.id);return;}
   if(el=x.closest('[data-i] [data-play]')){
     if(el.tagName==='A'){if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();}   // Cmd/Ctrl/Shift+clic: lo abre el navegador en otra pestaña o ventana
     const v=vDe(el),cont=el.closest('.rejilla');

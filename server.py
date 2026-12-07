@@ -532,10 +532,40 @@ def sc_usuario(url, n=30):
     return out[:n]
 
 
+def _nombres_canal(nombre):
+    """'Modd - Topic', 'Modd' y 'Modd - Topic' cuentan como el mismo canal."""
+    base = re.sub(r"\s*-\s*topic$", "", nombre, flags=re.I).strip().lower()
+    return {nombre.lower(), base, base + " - topic"}
+
+
+def _url_de_video(vid, nombre):
+    """El enlace del canal sacado del propio video (cuando la canción llegó sin él).
+    Solo si ese video es de verdad de ese canal (un disco puede usar el video de otro)."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid or ""):
+        return None
+    try:
+        info = info_video(vid)
+    except Exception:
+        return None
+    if (info.get("channel") or info.get("uploader") or "").lower() not in _nombres_canal(nombre):
+        return None
+    return info.get("channel_url") or info.get("uploader_url")
+
+
 def videos_canal(nombre, url=None, n=12):
     def f():
         if url and "soundcloud.com" in url:
             return sc_usuario(url, max(n, 30))
+        if re.search(r"\s-\s*topic$", nombre, re.I):
+            # Los canales «Topic» de YouTube no tienen pestañas: sus canciones se encuentran
+            # buscando lo que YouTube publicó a nombre del artista, y solo de ese canal
+            base = re.sub(r"\s*-\s*topic$", "", nombre, flags=re.I).strip()
+            r = [v for v in extraer(f'ytsearch{max(n * 2, 200)}:"{base}" Provided to YouTube')
+                 if (v["canal"] or "").lower() == nombre.lower()]
+            for v in r:
+                v["canal_url"] = v["canal_url"] or url
+            if r:
+                return r[:n]
         if url:
             try:
                 r = extraer(url.rstrip("/") + "/videos", n=n)
@@ -546,8 +576,9 @@ def videos_canal(nombre, url=None, n=12):
                     return r
             except Exception:
                 pass
-        todos = extraer(f"ytsearch{n * 2}:{nombre}")
-        r = [v for v in todos if v["canal"].lower() in (nombre.lower(), nombre.lower() + " - topic")]
+        base = re.sub(r"\s*-\s*topic$", "", nombre, flags=re.I).strip() or nombre
+        todos = extraer(f"ytsearch{n * 2}:{base}")
+        r = [v for v in todos if (v["canal"] or "").lower() in _nombres_canal(nombre)]
         if r and r[0].get("canal_url"):                  # se encontró el canal: se muestran sus videos
             try:
                 propios = extraer(r[0]["canal_url"].rstrip("/") + "/videos", n=n)
@@ -555,7 +586,10 @@ def videos_canal(nombre, url=None, n=12):
                     return propios
             except Exception:
                 pass
-        return (r or todos)[:n]                          # artista sin canal propio: lo que hay de él
+        if not r:                                        # artista sin canal propio: lo que hay de él, si de verdad lo nombra
+            b = base.lower()
+            r = [v for v in todos if b in (v["titulo"] or "").lower() or b in (v["canal"] or "").lower()]
+        return r[:n]
     return con_cache(("c", nombre.lower(), url or "", n), f, ttl=3600)
 
 
@@ -2775,7 +2809,7 @@ def canal_completo(nombre, url):
     videos = videos_canal(nombre, url, 60)
     if not url:
         url = next((v.get("canal_url") for v in videos if v.get("canal_url") and
-                    (v.get("canal") or "").lower() in (nombre.lower(), nombre.lower() + " - topic")), None)
+                    (v.get("canal") or "").lower() in _nombres_canal(nombre)), None)
     r = {"nombre": nombre, "url": url, "videos": videos, "envivo": [], "playlists": [], "lanzamientos": [],
          "foto": None, "banner": None, "suscriptores": None, "descripcion": ""}
     if not url or "youtube.com" not in url:
@@ -2826,6 +2860,8 @@ def api_canal_todo():
     if not url:
         s = next((s for s in perfil["siguiendo"] if s["nombre"] == nombre), None)
         url = s and s.get("canal_url")
+    if not url:
+        url = _url_de_video(request.args.get("vid"), nombre)
     try:
         return jsonify(con_cache(("ct", nombre.lower(), url or ""), lambda: canal_completo(nombre, url), ttl=3600))
     except Exception as e:
@@ -2836,6 +2872,8 @@ def api_canal_todo():
 def api_canal_mas():
     """Más videos del canal (para 'Cargar más')."""
     nombre, url = request.args.get("nombre", ""), request.args.get("url") or None
+    if not url:
+        url = _url_de_video(request.args.get("vid"), nombre)
     n = max(60, min(600, int(request.args.get("n") or 120)))
     try:
         return jsonify(videos_canal(nombre, url, n))
