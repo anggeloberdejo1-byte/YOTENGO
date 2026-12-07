@@ -2169,7 +2169,7 @@ function quitarSubs(){P().querySelectorAll('track').forEach(x=>x.remove());parar
 const gen={id:null,n:0,timer:null,track:null,salto:null,ya:new Set()};
 function pararGen(){
   clearTimeout(gen.timer);gen.id=null;gen.n=0;gen.ya=new Set();
-  if(gen.track){gen.track.mode='disabled';[...(gen.track.cues||[])].forEach(c=>{try{gen.track.removeCue(c);}catch(_){}});}
+  if(gen.track){gen.track.mode='hidden';[...(gen.track.cues||[])].forEach(c=>{try{gen.track.removeCue(c);}catch(_){}});gen.track.mode='disabled';}   // apagada no deja ver sus frases: se borran antes de apagarla
 }
 const urlGen=v=>`/api/generar_subs/${encodeURIComponent(v.id)}?a=${lang.split('-')[0]}`;
 async function generarSubs(v,aviso){
