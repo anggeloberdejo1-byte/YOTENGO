@@ -73,7 +73,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.11.16-j"   # debe coincidir con la de la página
+VERSION = "2026.11.16-k"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -748,7 +748,7 @@ def _etiquetar_disco(mp3, d, disco):
     """Le pone al MP3 la portada del disco, el número de pista y los datos del álbum (sin volver a comprimir)."""
     tmp = mp3.with_name(mp3.stem + ".tmp.mp3")
     orden = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(mp3)]
-    tapa = Path(disco["carpeta"]) / "cover.jpg"
+    tapa = Path(disco["tapa"]) if disco.get("tapa") else Path(disco["carpeta"]) / "cover.jpg"
     if tapa.exists():
         orden += ["-i", str(tapa), "-map", "0:a", "-map", "1:v", "-c", "copy", "-disposition:v", "attached_pic",
                   "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"]
@@ -786,18 +786,15 @@ def _bajar_disco(cid, alb, jobs):
     carpeta = _carpeta_de(alb)
     carpeta.mkdir(parents=True, exist_ok=True)
     tapa = carpeta / "cover.jpg"
-    if not tapa.exists():
-        if alb.get("es_playlist"):
-            _tapa_playlist(alb, tapa)
-        else:
-            url = alb.get("portada") or ""
-            url = re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", "/1200x1200bb.jpg", url)      # Apple: la portada grande
-            if url:
-                try:
-                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": NAV_UA}), timeout=20) as r:
-                        tapa.write_bytes(r.read())
-                except Exception:
-                    pass
+    if not alb.get("es_playlist") and not tapa.exists():
+        url = alb.get("portada") or ""
+        url = re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", "/1200x1200bb.jpg", url)      # Apple: la portada grande
+        if url:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": NAV_UA}), timeout=20) as r:
+                    tapa.write_bytes(r.read())
+            except Exception:
+                pass
     if not alb.get("es_playlist"):
         with candados_alb[cid]:          # si todavía se están buscando las canciones en YouTube, se espera a que acabe
             pass
@@ -814,8 +811,14 @@ def _bajar_disco(cid, alb, jobs):
         if (carpeta / (info["archivo"] + ".mp3")).exists():
             trabajos[job_id].update(estado="listo", progreso=100)
             continue
+        if alb.get("es_playlist") and p_.get("id"):     # playlist: cada canción con la foto de su propio disco
+            propia = carpeta / ".portadas" / f"{nn}.jpg"
+            if propia.exists() or _bajar_tapa(p_["id"], p_.get("miniatura"), propia, p_.get("titulo"), p_.get("artista")):
+                info["tapa"] = str(propia)
         descargar(job_id, {**p_, "id": p_.get("id") or "", "formato": "mp3", "calidad": 320, "disco_info": info})
         _a_mp3_del_disco(carpeta, info, p_)
+    if alb.get("es_playlist"):
+        shutil.rmtree(carpeta / ".portadas", ignore_errors=True)
 
 
 def _a_mp3_del_disco(carpeta, info, d):
@@ -834,21 +837,18 @@ def _a_mp3_del_disco(carpeta, info, d):
         mp3.unlink(missing_ok=True)
 
 
-def _tapa_playlist(alb, tapa):
-    """Portada de la playlist: la foto de la primera canción del artista que más se repite, grande y cuadrada,
-    para ponérsela a todas las canciones como si fuera un disco."""
-    pistas = [p_ for p_ in alb["canciones"] if p_.get("id")]
-    if not pistas:
-        return
-    artistas = [_artista_limpio(p_.get("artista")) for p_ in pistas]
-    mas = max(artistas, key=lambda a: (artistas.count(a), -artistas.index(a)))
-    elegida = pistas[artistas.index(mas)]
-    vid, mini = elegida["id"], elegida.get("miniatura") or ""
+def _bajar_tapa(vid, mini, destino, titulo="", artista=""):
+    """La foto de una canción: la portada oficial de su disco (Apple Music o Deezer) y, si no la hay,
+    la de SoundCloud o la de YouTube recortada al centro. Grande y cuadrada. True si quedó guardada."""
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    mini = mini or ""
+    oficial = _tapa_oficial(titulo, artista) if titulo else None
     if vid.startswith("sc:"):
-        urls = [re.sub(r"-t\d+x\d+\.", "-t1080x1080.", mini), mini]
+        urls = [oficial, re.sub(r"-t\d+x\d+\.", "-t1080x1080.", mini), mini]
     else:
-        urls = [f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg", f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", mini]
-    bruta = tapa.with_name("cover.orig")
+        urls = [oficial, f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg", f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", mini]
+    bruta = destino.with_suffix(".orig")
     for u in urls:
         if not u:
             continue
@@ -859,19 +859,15 @@ def _tapa_playlist(alb, tapa):
         except Exception:
             continue
     if not bruta.exists():
-        return
-    # cuadrada: recorta al centro (así se van las franjas negras de las miniaturas de YouTube)
+        return False
     r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(bruta), "-vf",
-                        "crop='min(iw,ih)':'min(iw,ih)',scale=1200:1200", "-frames:v", "1", "-q:v", "2", str(tapa)],
+                        "crop='min(iw,ih)':'min(iw,ih)',scale=1200:1200", "-frames:v", "1", "-q:v", "2", str(destino)],
                        capture_output=True)
-    if r.returncode != 0 or not tapa.exists():
-        bruta.replace(tapa)
+    if r.returncode != 0 or not destino.exists():
+        bruta.replace(destino)
     else:
         bruta.unlink(missing_ok=True)
-
-
-def _artista_limpio(a):
-    return re.sub(r"\s*-\s*Topic$", "", a or "", flags=re.I).strip().lower()
+    return destino.exists()
 
 
 # Discos que se están bajando, guardados en disco: si YOTENGO se reinicia (por un cambio o al cerrarlo),
@@ -1553,6 +1549,70 @@ def deezer(ruta, **params):
     if isinstance(d, dict) and d.get("error"):
         raise ValueError(str(d["error"])[:120])
     return d
+
+
+def _plano(x):
+    x = unicodedata.normalize("NFKD", (x or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in x if not unicodedata.combining(c))).strip()
+
+
+_TIPOS_MEZCLA = re.compile(r"^(original|extended|radio|club|album|vocal|instrumental|dub)?\s*(mix|edit|version)?$|^remaster", re.I)
+
+
+def _partes_cancion(titulo, artista):
+    """De 'WTHI039 - Artista & Otro - Tema (Remix X)' saca (artistas, tema, versión)."""
+    t = re.sub(r"\[[^\]]*\]", "", (titulo or "").split(" | ")[0])
+    t = re.sub(r"\((?:official|oficial|video|audio|visuali[sz]er|lyrics?|letra|hd|4k)[^)]*\)", "", t, flags=re.I)
+    trozos = [x.strip() for x in t.split(" - ") if x.strip()]
+    trozos = [x for x in trozos if not re.fullmatch(r"[A-Z]{2,6}\d{2,5}", x)]      # código del sello (WTHI039)
+    if len(trozos) >= 2:
+        arts, tema = " - ".join(trozos[:-1]), trozos[-1]
+    else:
+        arts, tema = artista or "", trozos[0] if trozos else ""
+    version = " ".join(re.findall(r"\(([^)]*)\)", tema))
+    tema = re.sub(r"\([^)]*\)", "", tema).strip()
+    version = "" if _TIPOS_MEZCLA.match(version.strip()) else version
+    return arts, tema, version
+
+
+def _tapa_oficial(titulo, artista):
+    """La portada del disco de la canción en Apple Music (o Deezer), en grande. None si no la encuentro segura."""
+    arts, tema, version = _partes_cancion(titulo, artista)
+    if not tema:
+        return None
+    pt, pv = _plano(tema), _plano(version)
+    claves = {w for w in _plano(re.split(r"\s*(?:,|&| x | feat\.? | ft\.? | and )\s*", arts, flags=re.I)[0]).split() if len(w) > 2}
+    def sirve(nombre, artista_):
+        n = _plano(re.sub(r"\(feat[^)]*\)", "", nombre, flags=re.I))
+        base = _plano(re.sub(r"\([^)]*\)|\[[^\]]*\]", "", nombre))
+        if base != pt:
+            return 0
+        junto = _plano(artista_ + " " + nombre)
+        if claves and not claves & set(junto.split()) and not any(c in junto.replace(" ", "") for c in claves):
+            return 0                  # otro artista (también acepta nombres pegados, como «OscarDLeon»)
+        if pv and not all(w in n.split() for w in pv.split()):
+            return 0
+        if not pv and "remix" in n.split():
+            return 0
+        return 2 if "extended" in n.split() else 1
+    q = f"{arts} {tema} {version}".strip()
+    try:
+        cand = [(sirve(r.get("trackName", ""), r.get("artistName", "")), r.get("artworkUrl100"), r.get("releaseDate") or "9999")
+                for r in itunes("search", term=q, entity="song", limit=25, media="music")]
+        cand = [c for c in cand if c[0] and c[1]]
+        if cand:               # la versión que mejor coincide y, entre iguales, el disco original (el más antiguo)
+            return re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", "/1200x1200bb.jpg", min(cand, key=lambda c: (-c[0], c[2]))[1])
+    except Exception:
+        pass
+    try:
+        cand = [(sirve(r.get("title", ""), (r.get("artist") or {}).get("name", "")), (r.get("album") or {}).get("cover_xl"))
+                for r in deezer("search", q=q).get("data", [])[:25]]
+        cand = [c for c in cand if c[0] and c[1]]
+        if cand:
+            return max(cand, key=lambda c: c[0])[1]
+    except Exception:
+        pass
+    return None
 
 
 def ficha_deezer(a):
@@ -4144,8 +4204,8 @@ def api_album_descargar(cid):
 
 @app.post("/api/playlists/<pid>/descargar")
 def api_playlist_descargar(pid):
-    """Baja la playlist como si fuera un disco: carpeta con su nombre, canciones numeradas en su orden
-    y una misma portada para todas."""
+    """Baja la playlist como un disco: carpeta con su nombre y canciones numeradas en su orden,
+    pero cada una con la foto de su propio disco."""
     l = buscar_playlist(pid)
     if not l:
         return jsonify({"error": "no existe"}), 404
