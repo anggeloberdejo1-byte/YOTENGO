@@ -73,7 +73,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.11.16-i"   # debe coincidir con la de la página
+VERSION = "2026.11.16-j"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -778,20 +778,29 @@ def bajar_disco(cid, alb, jobs):
         _discos_activos.discard(cid)
 
 
+def _carpeta_de(alb):
+    return DOWNLOAD_DIR / _nombre_seguro(alb.get("carpeta") or f'{alb.get("artista")} - {alb.get("titulo")}')
+
+
 def _bajar_disco(cid, alb, jobs):
-    carpeta = DOWNLOAD_DIR / _nombre_seguro(f'{alb.get("artista")} - {alb.get("titulo")}')
+    carpeta = _carpeta_de(alb)
     carpeta.mkdir(parents=True, exist_ok=True)
     tapa = carpeta / "cover.jpg"
-    url = alb.get("portada") or ""
-    url = re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", "/1200x1200bb.jpg", url)      # Apple: la portada grande
-    if url and not tapa.exists():
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": NAV_UA}), timeout=20) as r:
-                tapa.write_bytes(r.read())
-        except Exception:
+    if not tapa.exists():
+        if alb.get("es_playlist"):
+            _tapa_playlist(alb, tapa)
+        else:
+            url = alb.get("portada") or ""
+            url = re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", "/1200x1200bb.jpg", url)      # Apple: la portada grande
+            if url:
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": NAV_UA}), timeout=20) as r:
+                        tapa.write_bytes(r.read())
+                except Exception:
+                    pass
+    if not alb.get("es_playlist"):
+        with candados_alb[cid]:          # si todavía se están buscando las canciones en YouTube, se espera a que acabe
             pass
-    with candados_alb[cid]:          # si todavía se están buscando las canciones en YouTube, se espera a que acabe
-        pass
     pistas = alb["canciones"]
     varios = any((p_.get("disco") or 1) > 1 for p_ in pistas)
     for k, (p_, job_id) in enumerate(zip(pistas, jobs)):
@@ -806,6 +815,63 @@ def _bajar_disco(cid, alb, jobs):
             trabajos[job_id].update(estado="listo", progreso=100)
             continue
         descargar(job_id, {**p_, "id": p_.get("id") or "", "formato": "mp3", "calidad": 320, "disco_info": info})
+        _a_mp3_del_disco(carpeta, info, p_)
+
+
+def _a_mp3_del_disco(carpeta, info, d):
+    """SoundCloud baja en .m4a: dentro de un disco o playlist se pasa a MP3 320 con la portada y el número,
+    para que todas las canciones queden iguales."""
+    mp3 = carpeta / (info["archivo"] + ".mp3")
+    m4a = carpeta / (info["archivo"] + ".m4a")
+    if mp3.exists() or not m4a.exists():
+        return
+    r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(m4a), "-map", "0:a",
+                        "-c:a", "libmp3lame", "-b:a", "320k", str(mp3)], capture_output=True)
+    if r.returncode == 0 and mp3.exists() and mp3.stat().st_size > 0:
+        m4a.unlink(missing_ok=True)
+        _etiquetar_disco(mp3, d, info)
+    else:
+        mp3.unlink(missing_ok=True)
+
+
+def _tapa_playlist(alb, tapa):
+    """Portada de la playlist: la foto de la primera canción del artista que más se repite, grande y cuadrada,
+    para ponérsela a todas las canciones como si fuera un disco."""
+    pistas = [p_ for p_ in alb["canciones"] if p_.get("id")]
+    if not pistas:
+        return
+    artistas = [_artista_limpio(p_.get("artista")) for p_ in pistas]
+    mas = max(artistas, key=lambda a: (artistas.count(a), -artistas.index(a)))
+    elegida = pistas[artistas.index(mas)]
+    vid, mini = elegida["id"], elegida.get("miniatura") or ""
+    if vid.startswith("sc:"):
+        urls = [re.sub(r"-t\d+x\d+\.", "-t1080x1080.", mini), mini]
+    else:
+        urls = [f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg", f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", mini]
+    bruta = tapa.with_name("cover.orig")
+    for u in urls:
+        if not u:
+            continue
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": NAV_UA}), timeout=20) as r:
+                bruta.write_bytes(r.read())
+            break
+        except Exception:
+            continue
+    if not bruta.exists():
+        return
+    # cuadrada: recorta al centro (así se van las franjas negras de las miniaturas de YouTube)
+    r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(bruta), "-vf",
+                        "crop='min(iw,ih)':'min(iw,ih)',scale=1200:1200", "-frames:v", "1", "-q:v", "2", str(tapa)],
+                       capture_output=True)
+    if r.returncode != 0 or not tapa.exists():
+        bruta.replace(tapa)
+    else:
+        bruta.unlink(missing_ok=True)
+
+
+def _artista_limpio(a):
+    return re.sub(r"\s*-\s*Topic$", "", a or "", flags=re.I).strip().lower()
 
 
 # Discos que se están bajando, guardados en disco: si YOTENGO se reinicia (por un cambio o al cerrarlo),
@@ -815,7 +881,7 @@ _candado_cola = threading.Lock()
 _discos_activos = set()
 
 
-def _cola_discos(poner=None, quitar=None):
+def _cola_discos(poner=None, quitar=None, alb=None):
     with _candado_cola:
         try:
             cola = json.loads(COLA_DISCOS.read_text(encoding="utf-8"))
@@ -825,7 +891,10 @@ def _cola_discos(poner=None, quitar=None):
             cuenta = getattr(_hilo, "cuenta", None)
             if cuenta and cuenta.startswith("identificando:"):
                 cuenta = None                 # todavía no se sabía de quién era: al retomarlo va sin cuenta
-            cola.append({"cid": poner, "cuenta": cuenta, "dir": getattr(_hilo, "dir", None) if cuenta else None})
+            x = {"cid": poner, "cuenta": cuenta, "dir": getattr(_hilo, "dir", None) if cuenta else None}
+            if alb and alb.get("es_playlist"):
+                x["alb"] = alb                # la playlist se guarda tal cual estaba al pedir la descarga
+            cola.append(x)
         if quitar:
             cola = [x for x in cola if x.get("cid") != quitar]
         if poner or quitar:
@@ -835,8 +904,11 @@ def _cola_discos(poner=None, quitar=None):
         return cola
 
 
-def _encolar_disco(cid):
-    """Pone el disco en la cola de trabajos y arranca la bajada. Devuelve el disco, o None si no hay canciones."""
+def _encolar_disco(cid, alb=None):
+    """Pone el disco (o la playlist, que llega en alb) en la cola de trabajos y arranca la bajada.
+    Devuelve el disco, o None si no hay canciones."""
+    if alb is not None:
+        return _encolar(cid, alb) if alb.get("canciones") else None
     if cid not in cache_album:
         antes = (getattr(_hilo, "cuenta", None), getattr(_hilo, "dir", None), getattr(_hilo, "identificando", False))
         with app.test_client() as c:
@@ -845,7 +917,10 @@ def _encolar_disco(cid):
     hit = cache_album.get(cid)
     if not hit or not hit[1].get("canciones"):
         return None
-    alb = hit[1]
+    return _encolar(cid, hit[1])
+
+
+def _encolar(cid, alb):
     with _candado_cola:
         if cid in _discos_activos:            # ya se está bajando: no lo pongas dos veces
             return alb
@@ -856,7 +931,7 @@ def _encolar_disco(cid):
         trabajos[job_id] = {"id": job_id, "video": p_.get("id") or "", "titulo": f'{p_.get("n") or ""} · {p_.get("titulo") or ""}',
                             "formato": "mp3", "estado": "en cola", "progreso": 0}
         jobs.append(job_id)
-    _cola_discos(poner=cid)
+    _cola_discos(poner=cid, alb=alb)
     HiloConCuenta(target=bajar_disco, args=(cid, alb, jobs), daemon=True).start()
     return alb
 
@@ -867,7 +942,7 @@ def _seguir_discos():
     for x in _cola_discos():
         _hilo.cuenta, _hilo.dir = x.get("cuenta"), x.get("dir")
         try:
-            if _encolar_disco(x["cid"]) is None:
+            if _encolar_disco(x["cid"], x.get("alb")) is None:
                 _cola_discos(quitar=x["cid"])
         except Exception as e:
             print("No pude retomar el disco", x.get("cid"), e)
@@ -4065,6 +4140,24 @@ def api_album_descargar(cid):
     if alb is None:
         return jsonify({"error": "No encontré las canciones de este disco"}), 404
     return jsonify(ok=True, canciones=len(alb["canciones"]), carpeta=f'{alb.get("artista")} - {alb.get("titulo")}')
+
+
+@app.post("/api/playlists/<pid>/descargar")
+def api_playlist_descargar(pid):
+    """Baja la playlist como si fuera un disco: carpeta con su nombre, canciones numeradas en su orden
+    y una misma portada para todas."""
+    l = buscar_playlist(pid)
+    if not l:
+        return jsonify({"error": "no existe"}), 404
+    canciones = [{"id": v.get("id") or "", "titulo": v.get("titulo") or "", "artista": re.sub(r"\s*-\s*Topic$", "", v.get("canal") or ""),
+                  "duracion": v.get("duracion"), "miniatura": v.get("miniatura") or "", "n": k + 1}
+                 for k, v in enumerate(l.get("videos") or [])]
+    if not canciones:
+        return jsonify({"error": "La playlist está vacía"}), 404
+    alb = {"es_playlist": True, "titulo": l["nombre"], "carpeta": l["nombre"], "artista": "Varios artistas",
+           "canciones": canciones}
+    _encolar_disco("pl:" + pid, alb)
+    return jsonify(ok=True, canciones=len(canciones), carpeta=_nombre_seguro(l["nombre"]))
 
 
 @app.get("/api/trabajos")
