@@ -771,6 +771,14 @@ def _etiquetar_disco(mp3, d, disco):
 
 def bajar_disco(cid, alb, jobs):
     """Baja un disco entero, una canción detrás de otra (suave con YouTube), en su carpeta y en orden."""
+    try:
+        _bajar_disco(cid, alb, jobs)
+        _cola_discos(quitar=cid)
+    finally:
+        _discos_activos.discard(cid)
+
+
+def _bajar_disco(cid, alb, jobs):
     carpeta = DOWNLOAD_DIR / _nombre_seguro(f'{alb.get("artista")} - {alb.get("titulo")}')
     carpeta.mkdir(parents=True, exist_ok=True)
     tapa = carpeta / "cover.jpg"
@@ -798,6 +806,72 @@ def bajar_disco(cid, alb, jobs):
             trabajos[job_id].update(estado="listo", progreso=100)
             continue
         descargar(job_id, {**p_, "id": p_.get("id") or "", "formato": "mp3", "calidad": 320, "disco_info": info})
+
+
+# Discos que se están bajando, guardados en disco: si YOTENGO se reinicia (por un cambio o al cerrarlo),
+# al abrir sigue con los que quedaron a medias. Lo ya bajado se salta, así que no se repite nada.
+COLA_DISCOS = BASE / "descargas_discos.json"
+_candado_cola = threading.Lock()
+_discos_activos = set()
+
+
+def _cola_discos(poner=None, quitar=None):
+    with _candado_cola:
+        try:
+            cola = json.loads(COLA_DISCOS.read_text(encoding="utf-8"))
+        except Exception:
+            cola = []
+        if poner and not any(x.get("cid") == poner for x in cola):
+            cuenta = getattr(_hilo, "cuenta", None)
+            if cuenta and cuenta.startswith("identificando:"):
+                cuenta = None                 # todavía no se sabía de quién era: al retomarlo va sin cuenta
+            cola.append({"cid": poner, "cuenta": cuenta, "dir": getattr(_hilo, "dir", None) if cuenta else None})
+        if quitar:
+            cola = [x for x in cola if x.get("cid") != quitar]
+        if poner or quitar:
+            tmp = COLA_DISCOS.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cola, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(COLA_DISCOS)
+        return cola
+
+
+def _encolar_disco(cid):
+    """Pone el disco en la cola de trabajos y arranca la bajada. Devuelve el disco, o None si no hay canciones."""
+    if cid not in cache_album:
+        antes = (getattr(_hilo, "cuenta", None), getattr(_hilo, "dir", None), getattr(_hilo, "identificando", False))
+        with app.test_client() as c:
+            c.get(f"/api/album/{cid}")
+        _hilo.cuenta, _hilo.dir, _hilo.identificando = antes      # la consulta interna borra la cuenta del hilo
+    hit = cache_album.get(cid)
+    if not hit or not hit[1].get("canciones"):
+        return None
+    alb = hit[1]
+    with _candado_cola:
+        if cid in _discos_activos:            # ya se está bajando: no lo pongas dos veces
+            return alb
+        _discos_activos.add(cid)
+    jobs = []
+    for p_ in alb["canciones"]:
+        job_id = uuid.uuid4().hex[:8]
+        trabajos[job_id] = {"id": job_id, "video": p_.get("id") or "", "titulo": f'{p_.get("n") or ""} · {p_.get("titulo") or ""}',
+                            "formato": "mp3", "estado": "en cola", "progreso": 0}
+        jobs.append(job_id)
+    _cola_discos(poner=cid)
+    HiloConCuenta(target=bajar_disco, args=(cid, alb, jobs), daemon=True).start()
+    return alb
+
+
+def _seguir_discos():
+    """Al abrir YOTENGO, retoma los discos que quedaron a medias, cada uno con la cuenta que lo pidió."""
+    time.sleep(8)
+    for x in _cola_discos():
+        _hilo.cuenta, _hilo.dir = x.get("cuenta"), x.get("dir")
+        try:
+            if _encolar_disco(x["cid"]) is None:
+                _cola_discos(quitar=x["cid"])
+        except Exception as e:
+            print("No pude retomar el disco", x.get("cid"), e)
+    _hilo.cuenta = _hilo.dir = None
 
 
 def _bajar_sc(job, d, plantilla, gancho):
@@ -3987,21 +4061,10 @@ def api_descargar():
 @app.post("/api/album/<cid>/descargar")
 def api_album_descargar(cid):
     """Baja el disco completo en MP3 320: carpeta 'Artista - Disco', pistas numeradas y la portada del disco en cada una."""
-    if cid not in cache_album:
-        with app.test_client() as c:
-            c.get(f"/api/album/{cid}")
-    hit = cache_album.get(cid)
-    if not hit or not hit[1].get("canciones"):
+    alb = _encolar_disco(cid)
+    if alb is None:
         return jsonify({"error": "No encontré las canciones de este disco"}), 404
-    alb = hit[1]
-    jobs = []
-    for p_ in alb["canciones"]:
-        job_id = uuid.uuid4().hex[:8]
-        trabajos[job_id] = {"id": job_id, "video": p_.get("id") or "", "titulo": f'{p_.get("n") or ""} · {p_.get("titulo") or ""}',
-                            "formato": "mp3", "estado": "en cola", "progreso": 0}
-        jobs.append(job_id)
-    HiloConCuenta(target=bajar_disco, args=(cid, alb, jobs), daemon=True).start()
-    return jsonify(ok=True, canciones=len(jobs), carpeta=f'{alb.get("artista")} - {alb.get("titulo")}')
+    return jsonify(ok=True, canciones=len(alb["canciones"]), carpeta=f'{alb.get("artista")} - {alb.get("titulo")}')
 
 
 @app.get("/api/trabajos")
@@ -4760,6 +4823,7 @@ if __name__ == "__main__":
             threading.Timer(2.0, lambda: abrir_en_sistema("http://127.0.0.1:5055")).start()
     else:
         threading.Thread(target=_seguir_auditoria, daemon=True).start()
+        threading.Thread(target=_seguir_discos, daemon=True).start()
     # Al reiniciarse por un cambio, sale de golpe: si hay trabajos largos corriendo (revisión de discos,
     # espectros), un cierre normal se queda esperándolos y el servidor deja de contestar.
     import werkzeug._reloader as _recarga
