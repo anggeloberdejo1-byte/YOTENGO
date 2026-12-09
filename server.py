@@ -402,6 +402,7 @@ def opciones_base(con_cuenta=False):
         nav = perfil["config"].get("navegador", "chrome")
         pf = perfil_navegador(nav)
         o["cookiesfrombrowser"] = (nav, pf) if pf else (nav,)
+        o["mark_watched"] = True          # no avisa nada: solo guarda los enlaces de la vista (ver _guardar_seguimiento)
     return o
 
 
@@ -694,10 +695,20 @@ def descargar(job_id, d):
             job["estado"] = "convirtiendo"
 
     plantilla = str(DOWNLOAD_DIR / "%(title)s.%(ext)s")
+    if not vid:
+        job.update(estado="error", error="Esta canción no está en YouTube")
+        return
+    disco = d.get("disco_info")          # canción de un disco: va a la carpeta del disco con su portada y su número
+    if disco and formato == "mp3":
+        plantilla = str(Path(disco["carpeta"]) / (disco["archivo"].replace("%", "%%") + ".%(ext)s"))
     if vid.startswith("sc:"):
         _bajar_sc(job, d, plantilla, gancho)
         return
-    if formato == "mp3":
+    if disco and formato == "mp3":
+        opts = {"format": "bestaudio/best", "outtmpl": plantilla,
+                "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
+                                    "preferredquality": str(calidad or "320")}]}
+    elif formato == "mp3":
         opts = {"format": "bestaudio/best", "outtmpl": plantilla, "writethumbnail": True,
                 "postprocessors": [
                     {"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
@@ -716,6 +727,8 @@ def descargar(job_id, d):
     try:
         with yt_dlp.YoutubeDL(opts) as y:
             y.download([f"https://www.youtube.com/watch?v={vid}"])
+        if disco and formato == "mp3":
+            _etiquetar_disco(Path(disco["carpeta"]) / (disco["archivo"] + ".mp3"), d, disco)
         job.update(estado="listo", progreso=100)
         with lock:
             if vid not in perfil["descargados"]:
@@ -724,6 +737,67 @@ def descargar(job_id, d):
         registrar("descarga", id=vid, titulo=d.get("titulo"), canal=d.get("canal"))
     except Exception as e:
         job.update(estado="error", error=str(e)[:200])
+
+
+def _nombre_seguro(x):
+    x = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "-", (x or "").strip()).strip(" .")
+    return x[:120] or "Sin nombre"
+
+
+def _etiquetar_disco(mp3, d, disco):
+    """Le pone al MP3 la portada del disco, el número de pista y los datos del álbum (sin volver a comprimir)."""
+    tmp = mp3.with_name(mp3.stem + ".tmp.mp3")
+    orden = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(mp3)]
+    tapa = Path(disco["carpeta"]) / "cover.jpg"
+    if tapa.exists():
+        orden += ["-i", str(tapa), "-map", "0:a", "-map", "1:v", "-c", "copy", "-disposition:v", "attached_pic",
+                  "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"]
+    else:
+        orden += ["-map", "0:a", "-c", "copy"]
+    datos = {"title": d.get("titulo") or "", "artist": d.get("artista") or d.get("canal") or "",
+             "album": disco.get("album") or "", "album_artist": disco.get("artista") or "",
+             "track": f'{disco["n"]}/{disco["total"]}', "disc": str(disco.get("disco") or 1),
+             "date": disco.get("anio") or "", "genre": disco.get("genero") or ""}
+    for k, v in datos.items():
+        if v:
+            orden += ["-metadata", f"{k}={v}"]
+    orden += ["-map_metadata", "-1", "-id3v2_version", "3", str(tmp)]
+    r = subprocess.run(orden, capture_output=True, text=True)
+    if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+        tmp.replace(mp3)
+    else:
+        tmp.unlink(missing_ok=True)
+
+
+def bajar_disco(cid, alb, jobs):
+    """Baja un disco entero, una canción detrás de otra (suave con YouTube), en su carpeta y en orden."""
+    carpeta = DOWNLOAD_DIR / _nombre_seguro(f'{alb.get("artista")} - {alb.get("titulo")}')
+    carpeta.mkdir(parents=True, exist_ok=True)
+    tapa = carpeta / "cover.jpg"
+    url = alb.get("portada") or ""
+    url = re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", "/1200x1200bb.jpg", url)      # Apple: la portada grande
+    if url and not tapa.exists():
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": NAV_UA}), timeout=20) as r:
+                tapa.write_bytes(r.read())
+        except Exception:
+            pass
+    with candados_alb[cid]:          # si todavía se están buscando las canciones en YouTube, se espera a que acabe
+        pass
+    pistas = alb["canciones"]
+    varios = any((p_.get("disco") or 1) > 1 for p_ in pistas)
+    for k, (p_, job_id) in enumerate(zip(pistas, jobs)):
+        if p_.get("id") is None:
+            resolver_pista(alb, p_)
+        n = p_.get("n") or k + 1
+        nn = (f'{p_.get("disco") or 1}-' if varios else "") + f"{n:02d}"
+        info = {"carpeta": str(carpeta), "archivo": _nombre_seguro(f'{nn} - {p_.get("titulo")}'),
+                "album": alb.get("titulo"), "artista": alb.get("artista"), "anio": alb.get("anio"),
+                "genero": alb.get("genero"), "n": n, "total": len(pistas), "disco": p_.get("disco") or 1}
+        if (carpeta / (info["archivo"] + ".mp3")).exists():
+            trabajos[job_id].update(estado="listo", progreso=100)
+            continue
+        descargar(job_id, {**p_, "id": p_.get("id") or "", "formato": "mp3", "calidad": 320, "disco_info": info})
 
 
 def _bajar_sc(job, d, plantilla, gancho):
@@ -2881,6 +2955,152 @@ def api_canal_mas():
         return jsonify({"error": str(e)[:200]}), 500
 
 
+# ---- Llevar a YouTube lo que haces en YOTENGO: el like (y quitarlo) y lo que ves (historial y vista).
+# Usa la sesión de Chrome de quien está usando YOTENGO, igual que al reproducir. Corre en segundo plano:
+# si YouTube no responde, YOTENGO sigue igual. El resultado de lo último queda en /api/youtube/estado.
+_yt_sesiones = {}                 # cuenta -> (momento, YoutubeDL, extractor, ytcfg)
+_lock_yts = threading.Lock()
+_yt_enviados = {}                 # (cuenta, id, etapa) -> momento en que se avisó a YouTube
+_yt_estado = []                   # últimos resultados, para revisar
+
+
+def _anotar_yt(que, vid, ok, detalle=""):
+    _yt_estado.insert(0, {"t": round(time.time()), "cuenta": cuenta_de_hilo(), "que": que, "id": vid,
+                          "ok": ok, "detalle": str(detalle)[:300]})
+    del _yt_estado[40:]
+
+
+def _sesion_youtube(renovar=False):
+    """Extractor de YouTube con las cookies de la cuenta de quien pregunta (se guarda 30 min por cuenta)."""
+    if getattr(_hilo, "identificando", False) or not perfil["config"].get("cuenta"):
+        return None
+    cuenta = cuenta_de_hilo()
+    with _lock_yts:
+        s = _yt_sesiones.get(cuenta)
+        if s and not renovar and time.time() - s[0] < 1800:
+            return s
+        y = yt_dlp.YoutubeDL(opciones_base(con_cuenta=True))
+        ie = y.get_info_extractor("Youtube")
+        ie.initialize()
+        if not ie.is_authenticated:
+            raise Exception("Chrome no tiene la sesión de YouTube abierta en este perfil")
+        ytcfg = ie._download_ytcfg("web", "yotengo") or {}
+        s = (time.time(), y, ie, ytcfg)
+        _yt_sesiones[cuenta] = s
+        return s
+
+
+def _api_youtube(ep, consulta, vid):
+    ultimo = None
+    for renovar in (False, True):           # si falla, se reintenta una vez con cookies recién leídas
+        try:
+            s = _sesion_youtube(renovar)
+            if not s:
+                raise Exception("sin cuenta")
+            _, _, ie, ytcfg = s
+            return ie, ie._call_api(ep, consulta, vid, context=ie._extract_context(ytcfg),
+                                    headers=ie.generate_api_headers(ytcfg=ytcfg), note=False)
+        except Exception as e:
+            ultimo = e
+            if str(e) == "sin cuenta":
+                break
+    raise ultimo
+
+
+def like_en_youtube(vid, poner):
+    if not re.fullmatch(r"[\w-]{11}", vid or ""):
+        return
+    ep = "like/like" if poner else "like/removelike"
+    try:
+        _api_youtube(ep, {"target": {"videoId": vid}}, vid)
+        _anotar_yt("like" if poner else "quitar like", vid, True)
+    except Exception as e:
+        _anotar_yt("like" if poner else "quitar like", vid, False, e)
+
+
+# Cuando YOTENGO lee un video con la cuenta, YouTube le da los enlaces con los que su reproductor avisa
+# "esto se vio". yt-dlp los usaría para marcarlo visto entero al instante; aquí solo se guardan, y se
+# usan cuando de verdad lo ves (con los segundos reales).
+from yt_dlp.extractor.youtube import YoutubeIE as _YoutubeIE
+_seguimiento = {}                 # (cuenta, id) -> (momento, {llave: url})
+
+
+def _guardar_seguimiento(self, video_id, player_responses):
+    for pr in player_responses or []:
+        t = (pr or {}).get("playbackTracking") or {}
+        urls = {k: (t.get(k) or {}).get("baseUrl") for k in ("videostatsPlaybackUrl", "videostatsWatchtimeUrl")}
+        if all(urls.values()):
+            _seguimiento[(cuenta_de_hilo(), video_id)] = (time.time(), urls)
+            if len(_seguimiento) > 2000:
+                for k in sorted(_seguimiento, key=lambda k: _seguimiento[k][0])[:500]:
+                    _seguimiento.pop(k, None)
+            return
+
+
+_YoutubeIE._mark_watched = _guardar_seguimiento
+
+
+def _enlaces_vista(vid):
+    hit = _seguimiento.get((cuenta_de_hilo(), vid))
+    if hit and time.time() - hit[0] < 5 * 3600:
+        return hit[1]
+    # no está (YOTENGO se reinició, o sonó por el respaldo sin cuenta): se vuelve a leer con la cuenta
+    opts = opciones_base(con_cuenta=True)
+    opts.update({"noplaylist": True, "skip_download": True, "ignore_no_formats_error": True})
+    with yt_dlp.YoutubeDL(opts) as y:
+        y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False, process=False)
+    hit = _seguimiento.get((cuenta_de_hilo(), vid))
+    if not hit:
+        raise Exception("YouTube no dio los enlaces de la vista")
+    return hit[1]
+
+
+def visto_en_youtube(vid, seg, dur):
+    """Le avisa a YouTube que viste el video hasta `seg`: entra al historial (con su barra) y cuenta la vista."""
+    try:
+        enlaces = _enlaces_vista(vid)
+        s = _sesion_youtube()
+        if not s:
+            raise Exception("sin cuenta")
+        ie = s[2]
+        cpn = "".join(random.choice("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+                      for _ in range(16))
+        largo = float(dur or seg or 1)
+        cmt = f"{min(seg, largo):.1f}"
+        for llave, completo in (("videostatsPlaybackUrl", False), ("videostatsWatchtimeUrl", True)):
+            url = enlaces[llave]
+            u = urllib.parse.urlparse(url)
+            qs = urllib.parse.parse_qs(u.query)
+            qs.update({"ver": ["2"], "cpn": [cpn], "cmt": [cmt], "el": ["detailpage"]})
+            if completo:
+                qs.update({"st": ["0"], "et": [cmt]})
+            ie._download_webpage(urllib.parse.urlunparse(u._replace(query=urllib.parse.urlencode(qs, True))),
+                                 vid, note=False, errnote=False, fatal=True)
+        _anotar_yt("visto", vid, True, f"{cmt} s de {largo:.0f}")
+    except Exception as e:
+        _anotar_yt("visto", vid, False, e)
+
+
+def quizas_visto_en_youtube(vid, seg, dur):
+    """Se avisa dos veces por video: a los 30 s (o la mitad si es corto) y cuando lo terminas."""
+    if not re.fullmatch(r"[\w-]{11}", vid or "") or not perfil["config"].get("youtube_sincronizar", True):
+        return
+    umbral = min(30.0, (dur or 60) * 0.5)
+    etapa = "fin" if dur and seg >= 0.9 * dur else "30" if seg >= umbral else None
+    if not etapa:
+        return
+    clave = (cuenta_de_hilo(), vid, etapa)
+    if time.time() - _yt_enviados.get(clave, 0) < 6 * 3600:
+        return
+    _yt_enviados[clave] = time.time()
+    HiloConCuenta(target=visto_en_youtube, args=(vid, seg, dur), daemon=True).start()
+
+
+@app.get("/api/youtube/estado")
+def api_youtube_estado():
+    return jsonify(sincronizar=perfil["config"].get("youtube_sincronizar", True), ultimos=_yt_estado)
+
+
 @app.post("/api/like")
 def api_like():
     d = request.get_json(force=True)
@@ -2893,6 +3113,8 @@ def api_like():
         guardar()
     if not ya:
         registrar("like", id=d["id"], titulo=d.get("titulo"), canal=d.get("canal"))
+    if perfil["config"].get("youtube_sincronizar", True):
+        HiloConCuenta(target=like_en_youtube, args=(d["id"], not ya), daemon=True).start()
     cache_inicio.clear()
     return jsonify(like=not ya)
 
@@ -2940,6 +3162,7 @@ def api_visto():
             for k in sorted(vistos, key=lambda k: vistos[k][2])[: len(vistos) - 3000]:
                 vistos.pop(k, None)
         guardar()
+    quizas_visto_en_youtube(vid, float(d.get("p") or 0), dur)
     return jsonify(ok=True)
 
 
@@ -3503,6 +3726,26 @@ def api_descargar():
     return jsonify(trabajos[job_id])
 
 
+@app.post("/api/album/<cid>/descargar")
+def api_album_descargar(cid):
+    """Baja el disco completo en MP3 320: carpeta 'Artista - Disco', pistas numeradas y la portada del disco en cada una."""
+    if cid not in cache_album:
+        with app.test_client() as c:
+            c.get(f"/api/album/{cid}")
+    hit = cache_album.get(cid)
+    if not hit or not hit[1].get("canciones"):
+        return jsonify({"error": "No encontré las canciones de este disco"}), 404
+    alb = hit[1]
+    jobs = []
+    for p_ in alb["canciones"]:
+        job_id = uuid.uuid4().hex[:8]
+        trabajos[job_id] = {"id": job_id, "video": p_.get("id") or "", "titulo": f'{p_.get("n") or ""} · {p_.get("titulo") or ""}',
+                            "formato": "mp3", "estado": "en cola", "progreso": 0}
+        jobs.append(job_id)
+    HiloConCuenta(target=bajar_disco, args=(cid, alb, jobs), daemon=True).start()
+    return jsonify(ok=True, canciones=len(jobs), carpeta=f'{alb.get("artista")} - {alb.get("titulo")}')
+
+
 @app.get("/api/trabajos")
 def api_trabajos():
     return jsonify(list(trabajos.values())[::-1])
@@ -3510,8 +3753,8 @@ def api_trabajos():
 
 @app.get("/api/biblioteca")
 def api_biblioteca():
-    archivos = sorted(DOWNLOAD_DIR.glob("*.*"), key=lambda p: -p.stat().st_mtime)
-    return jsonify([{"nombre": p.name, "mb": round(p.stat().st_size / 1e6, 1)}
+    archivos = sorted((p for p in DOWNLOAD_DIR.rglob("*.*") if p.is_file()), key=lambda p: -p.stat().st_mtime)
+    return jsonify([{"nombre": str(p.relative_to(DOWNLOAD_DIR)), "mb": round(p.stat().st_size / 1e6, 1)}
                     for p in archivos if p.suffix.lower() in (".mp3", ".mp4", ".m4a", ".webm")])
 
 
