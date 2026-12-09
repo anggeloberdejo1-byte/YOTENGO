@@ -2294,44 +2294,247 @@ def lineas_lrc(texto):
     return sorted(out, key=lambda x: x["t"])
 
 
+_YTM_CTX = {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241127.01.00", "hl": "es"}}
+
+
+def _ytm(ep, cuerpo):
+    req = urllib.request.Request(f"https://music.youtube.com/youtubei/v1/{ep}?prettyPrint=false",
+                                 data=json.dumps({"context": _YTM_CTX, **cuerpo}).encode(),
+                                 headers={"Content-Type": "application/json", "User-Agent": NAV_UA,
+                                          "Origin": "https://music.youtube.com"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.loads(r.read().decode("utf-8", "ignore"))
+
+
+def _claves(o, k):
+    if isinstance(o, dict):
+        if k in o:
+            yield o[k]
+        for v in o.values():
+            yield from _claves(v, k)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _claves(v, k)
+
+
+def letra_ytmusic(vid):
+    """La letra que muestra YouTube Music para ese audio (sin cuenta: no gasta el límite de tu cuenta)."""
+    if not re.fullmatch(r"[\w-]{11}", vid or ""):
+        return None
+    bid = None
+    for t in _claves(_ytm("next", {"videoId": vid}), "tabRenderer"):
+        e = ((t.get("endpoint") or {}).get("browseEndpoint") or {}).get("browseId") or ""
+        if e.startswith("MPLY"):
+            bid = e
+    if not bid:
+        return None
+    b = _ytm("browse", {"browseId": bid})
+    for sec in _claves(b, "musicDescriptionShelfRenderer"):
+        txt = "".join(x.get("text", "") for x in (sec.get("description") or {}).get("runs", []))
+        if txt.strip():
+            pie = "".join(x.get("text", "") for x in (sec.get("footer") or {}).get("runs", []))
+            return {"plana": txt.replace("\r\n", "\n").strip(), "pie": pie.strip()}
+    return None
+
+
+_RUIDO_TIT = re.compile(r"\s*[\(\[][^)\]]*\b(feat|ft|with|con|remaster\w*|live|en vivo|version|versi[oó]n|mix|edit|"
+                        r"official|oficial|audio|video|lyric\w*|letra|visualizer|mono|stereo|bonus)\b[^)\]]*[\)\]]", re.I)
+
+
+def _variantes(cancion, extras=()):
+    """El mismo nombre escrito de varias formas: tal cual, sin 'feat.'/'Remastered', sin nada entre paréntesis."""
+    out = []
+    for c in (cancion, *extras):
+        if not c:
+            continue
+        for v in (c, _RUIDO_TIT.sub("", c), re.sub(r"\s*[\(\[][^)\]]*[\)\]]", "", c), re.sub(r"\s+-\s+.*$", "", c)):
+            v = re.sub(r"\s+(ft\.?|feat\.?)\s.*$", "", v, flags=re.I).strip(" -–—")
+            if v and v not in out:
+                out.append(v)
+    return out
+
+
+_candado_oido = threading.Lock()
+
+
+_oidos = {}
+
+
+def _oir(vid):
+    """La Mac escucha 2 o 3 pedazos de la canción y devuelve las palabras que entendió (None si no se puede)."""
+    if vid in _oidos:
+        return _oidos[vid]
+    if not re.fullmatch(r"[\w-]{11}", vid or ""):
+        return None
+    try:
+        import mlx_whisper
+    except ImportError:
+        return None
+    with _candado_oido:
+        if vid in _oidos:
+            return _oidos[vid]
+        try:
+            tmp = GENERADOS / (re.sub(r"[^\w.-]", "_", vid)[:150] + ".audio")   # el mismo que usa la letra de la Mac
+            if not tmp.exists() or tmp.stat().st_size < 1000:
+                parcial = tmp.with_suffix(".parcial")
+                _bajar_audio_youtube(vid, parcial)
+                parcial.rename(tmp)
+            audio = _audio_16k(tmp)
+        except Exception:
+            return None
+        if len(audio) < 16000 * 20:
+            return None
+        oidas = []                                      # frases que entendió, como listas de palabras
+        for desde in (0.25, 0.55, 0.1):
+            a0 = int(len(audio) * desde)
+            trozo = audio[a0: a0 + 16000 * 45].astype("float32") / 32768
+            try:
+                r = mlx_whisper.transcribe(trozo, path_or_hf_repo=MODELO_WHISPER, condition_on_previous_text=False)
+            except Exception:
+                return None
+            for sgm in r.get("segments", []):
+                txt = (sgm.get("text") or "").strip()
+                if txt and not _invento(sgm, txt):
+                    oidas.append(_palabras(txt))
+            if sum(len(x) for x in oidas) >= 40:
+                break
+        _oidos[vid] = oidas if sum(len(x) for x in oidas) >= 12 else None
+        return _oidos[vid]
+
+
+def _trios(palabras):
+    return {tuple(palabras[k:k + 3]) for k in range(len(palabras) - 2)}
+
+
+def _parecido(oidas, plana):
+    """Qué parte de lo que se oye está en la letra, comparando frases de 3 palabras seguidas
+    (palabras sueltas engañan: dos canciones de Navidad comparten 'familia', 'felicidad'...)."""
+    letra_t = set()
+    for linea in (plana or "").splitlines():
+        letra_t |= _trios(_palabras(linea))
+    letra_t |= _trios(_palabras(plana))
+    oido_t = set()
+    for frase in oidas or []:
+        oido_t |= _trios(frase)
+    return len(oido_t & letra_t) / len(oido_t) if oido_t and letra_t else 0.0
+
+
 @app.get("/api/letra/<vid>")
 def api_letra(vid):
-    if vid in cache_letra:
-        return jsonify(cache_letra[vid])
     titulo, canal = request.args.get("titulo", ""), request.args.get("canal", "")
     dur = request.args.get("dur", type=float)
     hit = cache_fuentes.get(vid)
     info = hit[1] if hit else {}
+    ya = cache_letra.get(vid)
+    # 'No encontré' no se guarda para siempre: se vuelve a buscar si ahora se sabe más del video o pasó un rato.
+    if ya and (ya.get("encontrada") or (time.time() - ya.get("_t", 0) < 600 and (ya.get("_info") or not info))):
+        return jsonify(ya)
     artista, cancion = (info.get("artist"), info.get("track")) if info.get("track") else adivinar_cancion(titulo, canal)
     if not dur:
         dur = info.get("duration")
-    res = None
+    a1 = (artista or "").split(",")[0].split("&")[0].strip()
+    otros = [adivinar_cancion(titulo, canal)[1]]
+    if info.get("title"):
+        otros.append(adivinar_cancion(info["title"], canal)[1])   # el nombre del video, por si la tienda lo escribió mal
+    nombres = _variantes(cancion, otros)
+    res, fuente, nota_v = None, "LRCLIB", None
+
+    def puntos(c, nombre, con_artista=True):
+        p_ = sim(c.get("trackName", ""), nombre) * 2 + (sim(c.get("artistName", ""), artista or "") if con_artista else 0)
+        if dur and c.get("duration"):
+            p_ -= min(abs(c["duration"] - dur) / 20, 2)
+        return p_ + (0.3 if c.get("syncedLyrics") else 0)
     try:
-        if artista and cancion:
-            params = {"artist_name": artista.split(",")[0].split("&")[0].strip(), "track_name": cancion}
-            if dur:
-                params["duration"] = int(dur)
-            res = lrclib("get", **params)
+        # 1) LRCLIB: el nombre exacto y sus variantes
+        if a1:
+            for n_ in nombres[:4]:
+                params = {"artist_name": a1, "track_name": n_}
+                if dur:
+                    params["duration"] = int(dur)
+                res = lrclib("get", **params)
+                if res:
+                    break
+        # 2) LRCLIB: búsqueda abierta, del mismo artista
         if not res:
-            cands = lrclib("search", q=f"{artista or ''} {cancion}".strip()) or []
-            def puntos(c):
-                p_ = sim(c.get("trackName", ""), cancion) * 2 + sim(c.get("artistName", ""), artista or "")
-                if dur and c.get("duration"):
-                    p_ -= min(abs(c["duration"] - dur) / 20, 2)
-                return p_ + (0.3 if c.get("syncedLyrics") else 0)
-            cands = [c for c in cands if not c.get("instrumental")]
-            if cands:
-                mejor = max(cands, key=puntos)
-                res = mejor if puntos(mejor) >= 1.6 else None
-    except Exception as e:
-        return jsonify({"error": str(e)[:150]}), 502
+            mejor, pm = None, 0
+            for n_ in nombres[:3]:
+                cands = [c for c in (lrclib("search", q=f"{a1} {n_}".strip()) or []) if not c.get("instrumental")]
+                for c in cands:
+                    pc = puntos(c, n_)
+                    if pc > pm:
+                        mejor, pm = c, pc
+                if pm >= 1.6:
+                    break
+            res = mejor if pm >= 1.6 else None
+    except Exception:
+        res = None
+    # 3) YouTube Music
+    if not res:
+        try:
+            y = letra_ytmusic(vid)
+        except Exception:
+            y = None
+        if y:
+            res, fuente = {"artistName": artista, "trackName": cancion, "plainLyrics": y["plana"]}, \
+                ("YouTube Music" + (" · " + y["pie"] if y["pie"] else ""))
+    # 4) La misma canción cantada por otro artista (boleros, clásicos, versiones): la letra es la misma.
+    #    Puede haber canciones distintas con el mismo nombre: la Mac escucha la canción y elige la letra que suena.
+    if not res:
+        try:
+            texto = lambda c: c.get("plainLyrics") or "\n".join(l["texto"] for l in lineas_lrc(c.get("syncedLyrics")))
+            inicio = lambda c: " ".join(_palabras(" ".join(x for x in texto(c).splitlines() if x.strip())[:200]))
+            for n_ in nombres[:3]:
+                if len([w for w in _palabras(n_) if w not in VACIAS]) < 2:
+                    continue                           # títulos de una palabra ('Amor'): demasiadas canciones distintas
+                vistos, cands = set(), []
+                for q in ({"track_name": n_}, {"q": n_}):
+                    for c in lrclib("search", **q) or []:
+                        if c.get("id") in vistos or c.get("instrumental") or not texto(c).strip():
+                            continue
+                        if sim(c.get("trackName", ""), n_) < 0.9 or _versiones(c.get("trackName", "")) & {"instrumental", "karaoke"}:
+                            continue
+                        vistos.add(c.get("id"))
+                        cands.append(c)
+                if not cands:
+                    continue
+                propia = next((c for c in cands if sim(c.get("artistName", ""), artista or "") >= 0.6), None)
+                if propia:                             # era del mismo artista, escrita de otra forma
+                    res = {"artistName": artista, "trackName": cancion, "plainLyrics": texto(propia)}
+                    break
+                grupos = []                            # letras distintas = canciones distintas
+                for c in cands:
+                    g = next((g for g in grupos if difflib.SequenceMatcher(None, inicio(g[0]), inicio(c)).ratio() >= 0.6), None)
+                    if g is None:
+                        grupos.append([c])
+                    elif all(sim(x.get("artistName", ""), c.get("artistName", "")) < 0.6 for x in g):
+                        g.append(c)
+                oidas = _oir(vid)
+                if oidas:
+                    pz = [(_parecido(oidas, texto(g[0])), g) for g in grupos]
+                    pz.sort(key=lambda x: -x[0])
+                    if pz and pz[0][0] >= 0.3:
+                        grupo = pz[0][1]
+                    else:
+                        continue                       # ninguna letra es la que suena
+                else:                                  # sin la Mac: solo si es un clásico que cantan 3 artistas igual
+                    grupo = max(grupos, key=len, default=[])
+                    if len(grupo) < 3:
+                        continue
+                res = {"artistName": artista, "trackName": cancion, "plainLyrics": texto(grupo[0])}
+                nota_v = ", ".join(c.get("artistName", "") for c in grupo[:3])
+                break
+        except Exception:
+            pass
     if not res or res.get("instrumental"):
-        out = {"encontrada": False, "instrumental": bool(res and res.get("instrumental")), "artista": artista, "cancion": cancion}
+        out = {"encontrada": False, "instrumental": bool(res and res.get("instrumental")), "artista": artista, "cancion": cancion,
+               "probados": nombres}
     else:
         out = {"encontrada": True, "artista": res.get("artistName"), "cancion": res.get("trackName"),
                "sincronizada": lineas_lrc(res.get("syncedLyrics")), "plana": res.get("plainLyrics") or "",
-               "fuente": "LRCLIB"}
-    cache_letra[vid] = out
+               "fuente": fuente}
+        if nota_v:
+            out["de_version"] = nota_v                 # se avisa: es la letra de la versión de otro artista
+    cache_letra[vid] = dict(out, _t=time.time(), _info=bool(info))
     return jsonify(out)
 
 
@@ -2644,7 +2847,8 @@ def _audio_16k(ruta):
     return np.frombuffer(r.stdout, np.int16)
 
 
-_INVENTOS = re.compile(r"^(gracias|thank you|thanks for watching|subt[ií]tulos|subtitles by|amara\.org|♪|\W)+[.!]*$", re.I)
+_INVENTOS = re.compile(r"^(gracias|thank you|thanks for watching|subt[ií]tulos|subtitles by|amara\.org|m[uú]sica|music|"
+                       r"aplausos|applause|instrumental|♪|\W)+[.!]*$", re.I)
 
 
 def _invento(sgm, txt):
@@ -2669,7 +2873,7 @@ def _traducir_textos(textos, destino, origen=None):
 
 def _trabajo_trans(ident, destino):
     import numpy as np
-    est = _trans[ident]
+    est = _trans[ident + "#orig" if destino == "orig" else ident]   # la letra (sin traducir) va aparte de los subtítulos
     try:
         import mlx_whisper
     except ImportError:
@@ -2719,7 +2923,7 @@ def _trabajo_trans(ident, destino):
                 opciones["language"] = est["idioma"]
             r = mlx_whisper.transcribe(trozo, **opciones)
             est["idioma"] = est.get("idioma") or r.get("language")
-            if est.get("auto") and _base(est["idioma"]) == _base(destino):
+            if est.get("auto") and destino != "orig" and _base(est["idioma"]) == _base(destino):
                 est["estado"] = "mismo"                        # ya está en tu idioma: no hacen falta
                 return
             frases, ant = [], None
@@ -2731,7 +2935,7 @@ def _trabajo_trans(ident, destino):
                     continue                                   # ruido o música: Whisper inventa
                 ant = txt
                 frases.append([k * VENTANA + sgm["start"], k * VENTANA + sgm["end"], txt])
-            if frases and _base(est["idioma"]) != _base(destino):
+            if frases and destino != "orig" and _base(est["idioma"]) != _base(destino):
                 try:
                     for f_, tr in zip(frases, _traducir_textos([f[2] for f in frases], destino, est["idioma"])):
                         f_[2] = tr.strip() or f_[2]
@@ -2774,7 +2978,8 @@ def api_generar_subs(ident):
     destino = (request.args.get("a") or "es")[:5]
     desde = request.args.get("desde", 0, type=float)
     with _trans_lock:
-        est = _trans.get(ident)
+        clave = ident + "#orig" if destino == "orig" else ident
+        est = _trans.get(clave)
         if est is None:
             guardado = _archivo_gen(ident, destino)
             if guardado.exists():
@@ -2785,7 +2990,7 @@ def api_generar_subs(ident):
             else:
                 est = {"estado": "nuevo", "frases": [], "hechas": set(), "idioma": None, "progreso": 0.0,
                        "version": 0, "desde": desde, "saltar": None}
-            _trans[ident] = est
+            _trans[clave] = est
         if request.method == "POST":
             if est["estado"] in ("nuevo", "pausado", "error", "mismo"):
                 if est["estado"] == "mismo" and request.args.get("auto"):
