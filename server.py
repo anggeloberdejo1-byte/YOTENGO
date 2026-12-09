@@ -1656,11 +1656,24 @@ def sim(a, b):
         return 1.0
     a2, b2 = [w for w in A if w not in VACIAS] or A, [w for w in B if w not in VACIAS] or B
     sa, sb = set(a2), set(b2)
-    return 2 * len(sa & sb) / (len(sa) + len(sb))
+    igual = len(sa & sb)
+    # Una letra mal escrita en la tienda ('Cieto' por 'Cielo') sigue siendo la misma palabra.
+    resto_b = sb - sa
+    for w in sa - sb:
+        par = next((x for x in resto_b if len(w) >= 5 and len(x) >= 5
+                    and difflib.SequenceMatcher(None, w, x).ratio() >= 0.8), None)
+        if par:
+            igual += 1
+            resto_b.discard(par)
+    return 2 * igual / (len(sa) + len(sb))
+
+
+_REMASTER_RE = re.compile(r"\b(\d{4}\s+)?(digital(ly)?\s+)?remaster(ed|izad[oa])?(\s+\d{4})?(\s+versi[oó]n)?\b", re.I)
 
 
 def _versiones(t):
-    v = {m.lower().replace("ó", "o") for m in VERSION_RE.findall(t or "")}
+    t = _REMASTER_RE.sub(" ", t or "")      # un remasterizado es la misma grabación, no otra versión
+    v = {m.lower().replace("ó", "o") for m in VERSION_RE.findall(t)}
     v |= {"take " + n for n in re.findall(r"\btake\s*(\d+)", t or "", re.I)}   # Take 1 no es Take 2
     return v
 
