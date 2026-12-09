@@ -1720,9 +1720,10 @@ def album_en_youtube(artista, titulo, pistas_apple=None):
     mejor, puntos_mejor = [], 0
     revisados = 0
     for e in (info or {}).get("entries") or []:
-        nombre = re.sub(r"^Album\s*-\s*", "", e.get("title") or "")
+        nombre = re.sub(r"^(Album|EP|Single)\s*-\s*", "", e.get("title") or "")
         url = e.get("url") or ""
-        if not url or sim(nombre, titulo) < 0.8 or revisados >= 4:
+        # A veces YouTube Music manda el disco SIN nombre en la búsqueda: se abre igual y se mira por dentro.
+        if not url or (nombre and sim(nombre, titulo) < 0.8) or revisados >= 4:
             continue
         revisados += 1
         opts2 = opciones_base(con_cuenta=True)
@@ -1735,15 +1736,23 @@ def album_en_youtube(artista, titulo, pistas_apple=None):
         pistas = normalizar(lista)
         if not pistas:
             continue
+        if not nombre and sim(re.sub(r"^(Album|EP|Single)\s*-\s*", "", lista.get("title") or ""), titulo) < 0.8:
+            continue                                   # abierto por dentro: es otro disco
         artistas = lista.get("artists") or [lista.get("uploader") or lista.get("channel") or ""]
         artistas = [x.get("name") if isinstance(x, dict) else x for x in artistas]
-        del_artista = any(sim(re.sub(r"\s*-\s*Topic$", "", x or ""), artista) >= 0.6 for x in artistas) \
+        sin_datos = not any(artistas) and not any(v.get("canal") for v in pistas)
+        del_artista = any(sim(re.sub(r"\s*-\s*Topic$", "", x or ""), artista) >= 0.6 for x in artistas if x) \
             or sum(1 for v in pistas if _es_del_artista(v, artista)) >= len(pistas) / 2
-        if not del_artista:
-            continue                                   # mismo nombre, pero de otro artista
         if not pistas_apple:
-            return pistas
+            if del_artista:
+                return pistas
+            continue
         coinciden = sum(1 for p in pistas_apple if any(sim(p["titulo"], v["titulo"]) >= 0.8 for v in pistas))
+        # YouTube no dijo de quién es: vale solo si las canciones coinciden en nombre Y en duración con el disco.
+        mismas = sum(1 for p in pistas_apple if any(sim(p["titulo"], v["titulo"]) >= 0.8
+                                                    and _dur_ok(p.get("duracion"), v.get("duracion"), holgura=3) for v in pistas))
+        if not del_artista and not (sin_datos and mismas >= max(2, len(pistas_apple) * 0.6)):
+            continue                                   # mismo nombre, pero de otro artista
         if coinciden > puntos_mejor:
             mejor, puntos_mejor = pistas, coinciden
     if pistas_apple and puntos_mejor < max(1, len(pistas_apple) * 0.4):
@@ -1752,7 +1761,8 @@ def album_en_youtube(artista, titulo, pistas_apple=None):
 
 
 def emparejar(pistas, yt):
-    """Une cada canción del disco con la del disco en YouTube por TÍTULO (y duración), nunca por posición."""
+    """Une cada canción del disco con la del disco en YouTube por TÍTULO (y duración). La posición solo cuenta
+    como último recurso, y solo si además dura lo mismo."""
     pares = []
     for i, p in enumerate(pistas):
         for j, v in enumerate(yt):
@@ -1771,6 +1781,22 @@ def emparejar(pistas, yt):
         if pistas[i].get("id") is None:
             pistas[i]["id"] = yt[j]["id"]
             pistas[i]["duracion"] = pistas[i].get("duracion") or yt[j].get("duracion")
+    # Red de seguridad para nombres mal escritos en la tienda ('Debilildad', 'Cieto'...): la canción que
+    # está en la MISMA posición del MISMO disco en YouTube y dura lo mismo (±3 s) es esa canción.
+    misma_edicion = len(yt) == len(pistas)
+    for i, p in enumerate(pistas):
+        if i in usados_i or p.get("id") is not None:
+            continue
+        mejor = None
+        for j, v in enumerate(yt):
+            if j in usados_j or not _dur_ok(p.get("duracion"), v.get("duracion"), holgura=3):
+                continue
+            if (misma_edicion and j == i) or sim(p["titulo"], v["titulo"]) >= 0.5:
+                if mejor is None or abs(j - i) < abs(mejor - i):
+                    mejor = j
+        if mejor is not None:
+            usados_i.add(i); usados_j.add(mejor)
+            p["id"] = yt[mejor]["id"]
 
 
 def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False):
@@ -1842,18 +1868,26 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
         list(ex.map(preguntar, previas[:6]))
     mejor, puntos = None, 0
     respaldo, p_resp = None, 0
+    copia, p_copia = None, 0          # la misma grabación subida por otra persona (dura exactamente igual)
+    version, p_ver = None, 0          # la misma canción del mismo artista, en otra versión (en vivo...)
     for k, v in enumerate(cand):
         t = _quitar_artista(v["titulo"], artista)
         s_ = sim(t, titulo)
         if s_ < 0.8:
             nota("otro título", v["titulo"], v.get("canal"), round(s_, 2))
             continue                                   # otro título
+        topic = (v.get("canal") or "").endswith(" - Topic")
+        del_artista = _es_del_artista(v, artista) or topic and sim(v["canal"], artista) >= 0.6
         if _versiones(v["titulo"]) - _versiones(titulo):
             nota("otra versión", v["titulo"], v.get("canal"))
+            malas = _versiones(v["titulo"]) & {"cover", "karaoke", "8d", "reverb", "sped up", "slowed", "tributo", "tribute", "homenaje"}
+            if del_artista and not malas and s_ * 2 - k * 0.05 > p_ver:
+                version, p_ver = v, s_ * 2 - k * 0.05
             continue                                   # en vivo / cover / remix que el disco no es
-        topic = (v.get("canal") or "").endswith(" - Topic")
-        if not (_es_del_artista(v, artista) or topic and sim(v["canal"], artista) >= 0.6):
+        if not del_artista:
             nota("otro artista", v["titulo"], v.get("canal"))
+            if _dur_ok(duracion, v.get("duracion"), holgura=2) and s_ * 2 - k * 0.05 > p_copia:
+                copia, p_copia = v, s_ * 2 - k * 0.05
             continue                                   # otro artista
         oficial = topic or bool(v.get("artista"))
         mismo_disco = bool(album and v.get("album_yt") and sim(v["album_yt"], album) >= 0.8)
@@ -1874,9 +1908,15 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
             mejor, puntos = v, p
     if puntos >= 2.5:
         return mejor
+    if copia:
+        nota("se usa la misma grabación subida por otra persona", copia["titulo"], copia.get("canal"), copia.get("duracion"))
+        return copia
     if respaldo:
         nota("se usa otra grabación oficial", respaldo["titulo"], respaldo.get("canal"), respaldo.get("album_yt"))
         return dict(respaldo, _otra=True)
+    if version:
+        nota("se usa otra versión del mismo artista", version["titulo"], version.get("canal"))
+        return dict(version, _otra=True)
     return None
 
 
