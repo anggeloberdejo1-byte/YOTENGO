@@ -1060,6 +1060,9 @@ def info_video(vid, nuevo=False):
     """Lee todos los formatos del video (con reintentos) y los guarda 20 min.
     Un candado por video evita consultas dobles (precarga + clic)."""
     with candados_info[vid]:
+        nd = _no_disponible.get(vid)
+        if nd and time.time() - nd < 600:
+            raise Exception("video no disponible")        # ya se vio que no existe: no se vuelve a preguntar
         hit = cache_fuentes.get(vid)
         if hit and time.time() - hit[0] < (15 if nuevo else _vigencia(hit[1], hit[0])):
             return hit[1]
@@ -1074,9 +1077,24 @@ def info_video(vid, nuevo=False):
                 if _tiene_media(info):
                     cache_fuentes[vid] = (time.time(), info)
                     return info
-                # YouTube respondió, pero a la cuenta no le dio ni audio ni video (solo miniaturas):
-                # no sirve insistir; se pide sin cuenta enseguida
+                # YouTube respondió, pero a la cuenta no le dio ni audio ni video (solo miniaturas).
+                # Puede ser la cuenta limitada... o que ESE video no está disponible. Se prueba sin cuenta:
+                # si tampoco trae nada, es el video y NO se pasa toda la app al respaldo por su culpa.
                 ultimo = Exception("la cuenta no recibe formatos")
+                try:
+                    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True,
+                                           "skip_download": True, "ignore_no_formats_error": True}) as y:
+                        libre = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+                except Exception as e:
+                    libre, ultimo = None, e
+                if _tiene_media(libre):
+                    marcar_bloqueo()
+                    libre["_respaldo"] = True
+                    cache_fuentes[vid] = (time.time(), libre)
+                    return libre
+                if not es_bloqueo_err(str(ultimo)):
+                    _no_disponible[vid] = time.time()
+                    raise Exception("video no disponible")
                 marcar_bloqueo()
                 break
             except Exception as e:
@@ -1135,6 +1153,7 @@ def _tiene_media(info):
 
 
 _bloqueo = {"hasta": 0.0}
+_no_disponible = {}          # videos que YouTube no entrega ni con cuenta ni sin ella (se recuerdan 10 min)
 
 
 def cuenta_bloqueada():
