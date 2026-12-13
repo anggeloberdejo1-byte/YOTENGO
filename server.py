@@ -73,7 +73,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.11.16-k"   # debe coincidir con la de la página
+VERSION = "2026.12.13-tv"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -4987,6 +4987,116 @@ def api_version():
     return jsonify(version=VERSION, pagina=pagina)
 
 
+# ------------------------------------------------------------------ VER EN EL TV (Chromecast / Google TV)
+# El Chromecast no puede abrir los enlaces de YouTube que usa la app (están atados a esta Mac y vienen con
+# el video y el audio por separado). Por eso la Mac los junta con ffmpeg en un MP4 (H.264 + AAC, hasta
+# 1080p) y se lo pasa al TV por el Wi-Fi de la casa, en un puerto aparte que SOLO sirve esto y pide una clave.
+TV_PUERTO = 5056
+TV_CLAVE = secrets.token_urlsafe(16)          # cambia cada vez que abre YOTENGO
+tv_app = Flask("yotengo_tv")
+
+
+def _ip_casa():
+    s_ = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s_.connect(("8.8.8.8", 80))
+        return s_.getsockname()[0]
+    except Exception:
+        return None
+    finally:
+        s_.close()
+
+
+@app.get("/api/tv/<vid>")
+def api_tv(vid):
+    """Le da a la página el enlace que va a abrir el TV."""
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return jsonify({"error": "solo desde la Mac"}), 403
+    ip = _ip_casa()
+    if not ip:
+        return jsonify({"error": "sin red"}), 503
+    try:
+        info = info_video(vid)
+        if es_vivo(info):
+            return jsonify({"error": "en vivo"}), 400
+        elegir_fuentes(info, "1080", compat=True)       # que haya algo que mandar
+    except Exception as e:
+        return jsonify({"error": str(e)[:200]}), 502
+    try:
+        t = max(0, int(float(request.args.get("t") or 0)))
+    except ValueError:
+        t = 0
+    cal = request.args.get("calidad") or "max"
+    cal = "1080" if cal in ("", "max") or not cal.isdigit() else str(min(int(cal), 1080))
+    return jsonify({"url": f"http://{ip}:{TV_PUERTO}/tv/{TV_CLAVE}/{vid}.mp4?t={t}&calidad={cal}",
+                    "tipo": "video/mp4", "duracion": info.get("duration"), "desde": t})
+
+
+def _cabeceras_ff(cab):
+    cab = dict(cab or {})
+    cab.setdefault("User-Agent", "Mozilla/5.0")
+    cab.pop("Accept-Encoding", None)
+    return "".join(f"{k}: {v}\r\n" for k, v in cab.items())
+
+
+@tv_app.route("/tv/<clave>/<vid>.mp4", methods=["GET", "HEAD"])
+def tv_flujo(clave, vid):
+    if not secrets.compare_digest(clave, TV_CLAVE):
+        return Response(status=404)
+    try:
+        t = max(0.0, float(request.args.get("t") or 0))
+    except ValueError:
+        t = 0.0
+    cal = request.args.get("calidad") or "1080"
+    cab = {"Content-Type": "video/mp4", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"}
+    if request.method == "HEAD":
+        return Response(status=200, headers=cab)
+    try:
+        r = elegir_fuentes(info_video(vid), cal, compat=True)
+    except Exception as e:
+        print(f"  [YOTENGO] TV {vid}: {str(e)[:150]}", flush=True)
+        return Response(status=502)
+    orden = ["ffmpeg", "-nostdin", "-loglevel", "error"]
+    if r.get("separado"):
+        orden += ["-headers", _cabeceras_ff(r.get("_cab_v")), "-ss", str(t), "-i", r["video"],
+                  "-headers", _cabeceras_ff(r.get("_cab")), "-ss", str(t), "-i", r["audio"],
+                  "-map", "0:v:0", "-map", "1:a:0"]
+    else:
+        orden += ["-headers", _cabeceras_ff(r.get("_cab")), "-ss", str(t), "-i", r["video"]]
+    orden += ["-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
+
+    def trozos():
+        # YouTube rechaza los enlaces recién hechos durante unos segundos: si ffmpeg no saca nada, se reintenta
+        for intento in range(5):
+            proc = subprocess.Popen(orden, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            primero = proc.stdout.read(64 * 1024)
+            if primero:
+                break
+            proc.wait()
+            time.sleep((1, 1.5, 2, 3, 0)[intento])
+        else:
+            return
+        yield primero
+        try:
+            while True:
+                b_ = proc.stdout.read(64 * 1024)
+                if not b_:
+                    break
+                yield b_
+        finally:
+            proc.kill()                      # el TV cortó (cambió de canción, se adelantó o lo apagaron)
+            proc.wait()
+    return Response(trozos(), status=200, headers=cab)
+
+
+def _servir_tv():
+    from werkzeug.serving import make_server
+    try:
+        make_server("0.0.0.0", TV_PUERTO, tv_app, threaded=True).serve_forever()
+    except Exception as e:
+        print(f"  [YOTENGO] no pude abrir el puerto {TV_PUERTO} para el TV: {e}", flush=True)
+
+
 if __name__ == "__main__":
     # El servidor se reinicia solo cuando se actualizan sus archivos (no hace falta cerrarlo a mano)
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
@@ -4996,6 +5106,7 @@ if __name__ == "__main__":
     else:
         threading.Thread(target=_seguir_auditoria, daemon=True).start()
         threading.Thread(target=_seguir_discos, daemon=True).start()
+        threading.Thread(target=_servir_tv, daemon=True).start()
     # Al reiniciarse por un cambio, sale de golpe: si hay trabajos largos corriendo (revisión de discos,
     # espectros), un cierre normal se queda esperándolos y el servidor deja de contestar.
     import werkzeug._reloader as _recarga
