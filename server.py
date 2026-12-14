@@ -4627,6 +4627,14 @@ def _formatos_web(info):
     return [(a, f) for a, _, f in buenos]
 
 
+def _audio_web(info):
+    """El mejor archivo de solo audio que se baja entero (http), si lo hay."""
+    buenos = [f for f in info.get("formats", []) if f.get("url") and (f.get("protocol") or "https").startswith("http")
+              and f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")
+              and (f.get("ext") or "") in ("mp3", "m4a", "aac", "opus", "ogg", "webm")]
+    return max(buenos, key=lambda f: f.get("abr") or f.get("tbr") or 0) if buenos else None
+
+
 def _hls_web(info):
     for f in sorted(info.get("formats", []), key=lambda f: (-(f.get("height") or 0), -(f.get("abr") or f.get("tbr") or 0))):
         if (f.get("protocol") or "").startswith("m3u8") and f.get("url"):
@@ -4652,6 +4660,10 @@ def ficha_web(ident, calidad=None):
         alto, f = next(((a, f) for a, f in fmts if a <= tope), fmts[0])
         r["url"] = f"/api/web/flujo/{ident}?f=" + urllib.parse.quote(f.get("format_id") or "0")
         r["altura"] = alto or None
+    elif _audio_web(info):
+        # Solo audio (SoundCloud): el archivo entero se reproduce directo. Su HLS suele venir en
+        # pedazos MP3, que Chrome no reproduce ("Este video no se pudo reproducir aquí").
+        r["url"] = f"/api/web/flujo/{ident}?f=" + urllib.parse.quote(_audio_web(info).get("format_id") or "0")
     else:
         u, cab = _hls_web(info)
         if not u:
@@ -4708,7 +4720,7 @@ def api_web_flujo(ident):
     for k in ("Content-Type", "Content-Length", "Content-Range"):
         if origen.headers.get(k):
             salida[k] = origen.headers[k]
-    if not (salida.get("Content-Type") or "").startswith("video"):
+    if not (salida.get("Content-Type") or "").startswith(("video", "audio")):
         salida["Content-Type"] = "video/mp4"
     estado = origen.status
     if estado == 200 and not salida.get("Content-Range") and salida.get("Content-Length"):
