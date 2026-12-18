@@ -2017,7 +2017,7 @@ async function cargarStream(nuevo,t0){
     if(d.error&&guardada)d={offline:true};
     else if(d.error&&sinRed){$('#cargando').classList.remove('on');toast(t('noOffline'));if(cola.i+1<cola.items.length)setTimeout(()=>siguiente(true),600);return;}
   }
-  if(d.error&&d.estreno){$('#cargando').classList.remove('on');toast(t('estrenoAun'));return;}
+  if(d.error&&d.estreno){$('#cargando').classList.remove('on');toast(t('estrenoAun'));if(cola.i+1<cola.items.length)setTimeout(()=>siguiente(true),600);return;}
   if(d.error){return fallo();}
   // En vivo: la transmisión llega como lista HLS que pasa por la app; suena por el video (también en Solo audio)
   if(d.vivo){

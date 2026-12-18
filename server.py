@@ -1063,6 +1063,9 @@ def info_video(vid, nuevo=False):
         nd = _no_disponible.get(vid)
         if nd and time.time() - nd < 600:
             raise Exception("video no disponible")        # ya se vio que no existe: no se vuelve a preguntar
+        es = _estrenos_pend.get(vid)
+        if es and time.time() - es < 600:
+            raise Exception("is upcoming: estreno")        # estreno que todavía no empieza: no se reintenta
         hit = cache_fuentes.get(vid)
         if hit and time.time() - hit[0] < (15 if nuevo else _vigencia(hit[1], hit[0])):
             return hit[1]
@@ -1077,6 +1080,10 @@ def info_video(vid, nuevo=False):
                 if _tiene_media(info):
                     cache_fuentes[vid] = (time.time(), info)
                     return info
+                # Estreno o en vivo programado: YouTube no da formatos hasta que empiece. Se avisa enseguida.
+                if (info or {}).get("live_status") == "is_upcoming":
+                    _estrenos_pend[vid] = time.time()
+                    raise Exception("is upcoming: estreno")
                 # YouTube respondió, pero a la cuenta no le dio ni audio ni video (solo miniaturas).
                 # Puede ser la cuenta limitada... o que ESE video no está disponible. Se prueba sin cuenta:
                 # si tampoco trae nada, es el video y NO se pasa toda la app al respaldo por su culpa.
@@ -1153,6 +1160,7 @@ def _tiene_media(info):
 
 
 _bloqueo = {"hasta": 0.0}
+_estrenos_pend = {}          # estrenos que todavía no empiezan (se recuerdan 10 min)
 _no_disponible = {}          # videos que YouTube no entrega ni con cuenta ni sin ella (se recuerdan 10 min)
 
 
@@ -3784,6 +3792,9 @@ def _abrir_en_app_dp(url):
         return False
 
 
+
+
+
 @app.post("/api/descargapro/abrir")
 def api_dp_abrir():
     destino = (request.get_json(silent=True) or {}).get("url") or ""
@@ -4997,6 +5008,253 @@ def api_version():
     except OSError:
         pagina = 0
     return jsonify(version=VERSION, pagina=pagina)
+
+
+# ---- Sin censura: el video oficial suele venir "limpio" (le quitan las groserías). Si el disco tiene la
+# versión explícita, la página pone ESE audio encima del video, alineado tramo por tramo.
+SINCENSURA = BASE / "sincensura"
+_sinc_estado = {}                      # vid -> "buscando"
+_sinc_candado = threading.Semaphore(2)  # dos a la vez como mucho (es bajar dos audios y compararlos)
+_SINC_FPS = 100
+
+
+def _ytm_canciones(q):
+    """Canciones de YouTube Music, con la marca E (explícita) que YouTube Music pone a cada una."""
+    cuerpo = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241127.01.00",
+                                     "hl": (perfil["config"].get("idioma") or "es")[:2]}},
+              "query": q, "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"}      # filtro: solo canciones
+    req = urllib.request.Request("https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+                                 data=json.dumps(cuerpo).encode(),
+                                 headers={"Content-Type": "application/json", "User-Agent": NAV_UA,
+                                          "Origin": "https://music.youtube.com"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        d = json.load(r)
+    out = []
+
+    def rec(o):
+        if isinstance(o, dict):
+            r_ = o.get("musicResponsiveListItemRenderer")
+            if r_:
+                vid = (r_.get("playlistItemData") or {}).get("videoId")
+                cols = ["".join(x.get("text", "") for x in
+                                ((c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or [])
+                        for c in r_.get("flexColumns") or []]
+                if vid and cols:
+                    sub = cols[1] if len(cols) > 1 else ""
+                    m = re.search(r"(\d+):(\d\d)\s*$", sub)
+                    out.append({"id": vid, "titulo": cols[0], "datos": sub,
+                                "duracion": int(m.group(1)) * 60 + int(m.group(2)) if m else None,
+                                "explicito": "MUSIC_EXPLICIT_BADGE" in json.dumps(r_)})
+                return
+            for v in o.values():
+                rec(v)
+        elif isinstance(o, list):
+            for v in o:
+                rec(v)
+    rec(d)
+    return out
+
+
+_SIN_FEAT = re.compile(r"\s*[\(\[](ft\.?|feat\.?|featuring|con|with)\s[^\)\]]*[\)\]]|\s+(ft\.?|feat\.?|featuring)\s.*$", re.I)
+_RUIDO_VIDEO = re.compile(r"\s*[\(\[][^\)\]]*\b(official|oficial|video|v[ií]deo|audio|lyrics?|letra|hd|4k|explicit|"
+                          r"expl[ií]cit[oa]|clean|uncensored|dirty)\b[^\)\]]*[\)\]]", re.I)
+
+
+def _artista_y_cancion(info):
+    titulo = info.get("title") or ""
+    canal = re.sub(r"\s*(-\s*Topic|VEVO|Official|Oficial)$", "", info.get("channel") or info.get("uploader") or "", flags=re.I).strip()
+    artista, cancion = info.get("artist") or info.get("creator"), info.get("track")
+    if not (artista and cancion):
+        t = _RUIDO_VIDEO.sub(" ", titulo)
+        for sep in (" - ", " – ", " — ", " | "):
+            if sep in t:
+                izq, der = t.split(sep, 1)
+                artista, cancion = izq, der
+                if canal and sim(der, canal) >= 0.6 and sim(izq, canal) < 0.6:
+                    artista, cancion = der, izq
+                break
+        else:
+            artista, cancion = canal, t
+    artista = _SIN_FEAT.sub(" ", artista.split(",")[0]).strip()
+    cancion = " ".join(_SIN_FEAT.sub(" ", _RUIDO_VIDEO.sub(" ", cancion)).split())
+    return artista, cancion
+
+
+def _sinc_bandas(ruta):
+    """Huella del audio: 29 bandas de frecuencia, 100 veces por segundo."""
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(ruta), "-vn", "-ac", "1", "-ar", "8000",
+                        "-f", "s16le", "-"], capture_output=True, timeout=600)
+    a = np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768
+    W, hop = 512, 80
+    n = (len(a) - W) // hop
+    if n <= 0:
+        return np.zeros((0, 29), np.float32)
+    S = np.empty((n, W // 2 + 1), np.float32)
+    win = np.hanning(W).astype(np.float32)
+    for k in range(0, n, 4000):
+        idx = np.arange(k, min(n, k + 4000))[:, None] * hop + np.arange(W)[None, :]
+        S[k:k + len(idx)] = np.abs(np.fft.rfft(a[idx] * win, axis=1))
+    e = np.unique(np.geomspace(3, 256, 30).astype(int))
+    B = np.log1p(np.stack([S[:, e[i]:e[i + 1]].mean(1) for i in range(len(e) - 1)], 1) * 100)
+    B = B - B.mean(0)
+    return B / (B.std(0) + 1e-9)
+
+
+def _sinc_tramos(Bv, Bi, minimo=0.6, salto=0.25):
+    """En qué partes del video suena el disco, y con qué desfase: [desde, hasta, desfase_al_inicio, desfase_al_final, parecido].
+    Ventanas de 3 s; el video puede tener intros, escenas habladas o el coro repetido: se sigue el hilo con Viterbi."""
+    import numpy as np
+    W, F = 3 * _SINC_FPS, _SINC_FPS
+    n = len(Bi)
+    if n < W or len(Bv) < W:
+        return []
+    N = 1 << int(np.ceil(np.log2(n + W)))
+    FI = np.fft.rfft(Bi, N, axis=0)
+    c2 = np.cumsum(np.r_[np.zeros((1, Bi.shape[1])), Bi * Bi], 0)
+    e = (c2[W:] - c2[:-W]).sum(1)
+    d = []
+    for t0 in range(0, len(Bv) - W, F):
+        x = Bv[t0:t0 + W]
+        c = np.fft.irfft(FI * np.fft.rfft(x[::-1], N, axis=0), N, axis=0)[W - 1:n].sum(1)
+        r = c / np.sqrt((x * x).sum() * e[:len(c)] + 1e-9)
+        j = int(np.argmax(r))
+        d.append((t0 / F, (j - t0) / F, float(r[j])))
+    seguros = sorted(o for _, o, r in d if r >= 0.85)
+    grupos = []
+    for o in seguros:
+        if not grupos or o - grupos[-1][-1] > 0.3:
+            grupos.append([o])
+        else:
+            grupos[-1].append(o)
+    cand = [float(np.median(g)) for g in grupos if len(g) >= 3]
+    if not cand:
+        return []
+
+    def r_en(t, off):
+        a, b = int(t * F), int(round((t + off) * F))
+        if b < 0 or b + W > len(Bi) or a + W > len(Bv):
+            return -1.0
+        X, Y = Bv[a:a + W], Bi[b:b + W]
+        return float((X * Y).sum() / np.sqrt((X * X).sum() * (Y * Y).sum() + 1e-9))
+    T, K = len(d), len(cand)
+    R = np.full((T, K + 1), minimo)               # el último estado: "aquí no" (queda el audio del video)
+    O = np.zeros((T, K))
+    for i, (t, _, _) in enumerate(d):
+        for k, c in enumerate(cand):
+            mejor = max((r_en(t, c + dd), c + dd) for dd in np.arange(-0.1, 0.11, 0.02))
+            R[i, k], O[i, k] = mejor
+    P = np.zeros((T, K + 1))
+    atras = np.zeros((T, K + 1), int)
+    P[0] = R[0]
+    for i in range(1, T):
+        for k in range(K + 1):
+            s = P[i - 1] - salto
+            s[k] += salto
+            atras[i, k] = int(np.argmax(s))
+            P[i, k] = s[atras[i, k]] + R[i, k]
+    camino = [int(np.argmax(P[-1]))]
+    for i in range(T - 1, 0, -1):
+        camino.append(atras[i, camino[-1]])
+    camino = camino[::-1]
+    res, i = [], 0
+    while i < T:
+        k, j = camino[i], i
+        while j + 1 < T and camino[j + 1] == k:
+            j += 1
+        if k < K and j - i + 1 >= 3:
+            t = np.array([d[x][0] for x in range(i, j + 1)])
+            o = O[i:j + 1, k]
+            a, b = np.polyfit(t, o, 1) if len(t) > 3 else (0.0, float(np.median(o)))   # deriva lenta
+            ini = t[0] + 1.5 if i > 0 else 0.0
+            fin = t[-1] + 1.5 if j < T - 1 else len(Bv) / F
+            res.append([round(float(ini), 2), round(float(fin), 2), round(float(a * ini + b), 3),
+                        round(float(a * fin + b), 3), round(float(R[i:j + 1, k].mean()), 2)])
+        i = j + 1
+    return res
+
+
+def _sinc_hacer(vid):
+    archivo = SINCENSURA / f"{vid}.json"
+    tmp = []
+    try:
+        info = info_video(vid)
+        dur = info.get("duration") or 0
+        canal = info.get("channel") or info.get("uploader") or ""
+        res = {"estado": "no", "t": time.time()}
+        if "Music" not in (info.get("categories") or []) or canal.endswith(" - Topic") or info.get("is_live") \
+                or not (60 <= dur <= 1200):
+            res["motivo"] = "no es un video de música"
+        else:
+            artista, cancion = _artista_y_cancion(info)
+            res.update(artista=artista, cancion=cancion)
+            cands = []
+            for x in _ytm_canciones(f"{artista} {cancion}")[:10]:
+                if not x["explicito"] or x["id"] == vid:
+                    continue
+                if sim(_SIN_FEAT.sub(" ", x["titulo"]), cancion) < 0.75 or _versiones(x["titulo"]) != _versiones(cancion):
+                    continue
+                if not (nombre_dentro(artista, x["datos"]) or sim(x["datos"].split("•")[0], artista) >= 0.6):
+                    continue
+                if x["duracion"] and dur and x["duracion"] > dur + 20:
+                    continue                          # el disco no puede durar más que el video
+                cands.append(x)
+            res["candidatos"] = [c["id"] for c in cands]
+            if not cands:
+                res["motivo"] = "el disco no tiene versión explícita"
+            else:
+                SINCENSURA.mkdir(exist_ok=True)
+                rv = SINCENSURA / f"_{vid}.audio"
+                tmp.append(rv)
+                _bajar_audio_youtube(vid, rv)
+                Bv = _sinc_bandas(rv)
+                for c in cands[:2]:
+                    ra = SINCENSURA / f"_{c['id']}.audio"
+                    tmp.append(ra)
+                    _bajar_audio_youtube(c["id"], ra)
+                    tr = _sinc_tramos(Bv, _sinc_bandas(ra))
+                    cubierto = sum(x[1] - x[0] for x in tr)
+                    if tr and cubierto >= 0.25 * max(dur, 1) and max(x[4] for x in tr) >= 0.85:
+                        res = {"estado": "listo", "id": c["id"], "titulo": c["titulo"], "tramos": [x[:4] for x in tr],
+                               "parecido": [x[4] for x in tr], "t": time.time(), "artista": artista, "cancion": cancion}
+                        break
+                else:
+                    res["motivo"] = "el audio del disco no coincide con el del video"
+        SINCENSURA.mkdir(exist_ok=True)
+        archivo.write_text(json.dumps(res, ensure_ascii=False))
+    except Exception as e:
+        print("sin censura", vid, e)
+    finally:
+        for f in tmp:
+            try:
+                f.unlink()
+            except Exception:
+                pass
+        _sinc_estado.pop(vid, None)
+
+
+def _sinc_tarea(vid):
+    with _sinc_candado:
+        _sinc_hacer(vid)
+
+
+@app.get("/api/sincensura/<vid>")
+def api_sincensura(vid):
+    """Si el video viene censurado y el disco tiene la versión explícita: qué audio poner encima y en qué tramos."""
+    if not re.fullmatch(r"[\w-]{11}", vid):
+        return jsonify({"estado": "no"})
+    archivo = SINCENSURA / f"{vid}.json"
+    if archivo.exists():
+        try:
+            d = json.loads(archivo.read_text())
+            if d.get("estado") == "listo" or time.time() - d.get("t", 0) < 7 * 86400:
+                return jsonify(d)
+        except Exception:
+            pass
+    if vid not in _sinc_estado:
+        _sinc_estado[vid] = "buscando"
+        HiloConCuenta(target=_sinc_tarea, args=(vid,), daemon=True).start()
+    return jsonify({"estado": "buscando"})
 
 
 # ------------------------------------------------------------------ VER EN EL TV (Chromecast / Google TV)
