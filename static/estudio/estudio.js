@@ -426,7 +426,7 @@ class Casa {
   }
 
   /* ---- dónde está todo en el momento t ---- */
-  cabeza(t) { const L = this.cam.largo, h = this.cel ? .36 : .52, rep = L * (this.cel ? .40 : .432), fin = L - .7 + this.largoTren(h), p = tramo(t, ...TM.cinta), en = 1 - Math.pow(1 - this.entra, 4); return mz(-.4, rep, en) + (fin - rep) * (p * .8 + .2 * p * p) + this.corre * (1 - suave(tramo(t, .9, 1.4))); }
+  cabeza(t) { const L = this.cam.largo, h = this.cel ? .36 : .45, rep = L * (this.cel ? .40 : .432), fin = L - .7 + this.largoTren(h), p = tramo(t, ...TM.cinta), en = 1 - Math.pow(1 - this.entra, 4); return mz(-.4, rep, en) + (fin - rep) * (p * .8 + .2 * p * p) + this.corre * (1 - suave(tramo(t, .9, 1.4))); }
   /* la segunda cinta arranca ya tendida por arriba y recorre todo su camino mientras la primera cruza por delante */
   cabeza2(t, h) { const L = this.cam2.largo, rep = L * .47, fin = L - .7 + this.largoTren(h, this.tren, this.tren + this.tren2), p = tramo(t, ...TM.cinta), en = 1 - Math.pow(1 - this.entra, 4); return mz(-.4, rep, en) + (fin - rep) * (p * .8 + .2 * p * p) + this.corre * .7 * (1 - suave(tramo(t, .9, 1.4))); }
   /* una portada que YouTube ya no tiene (video borrado): entra otra del mismo estante */
@@ -438,11 +438,11 @@ class Casa {
   }
   escena(t, dt) {
     const { A, cel, cs } = this, tema = document.documentElement.dataset.tema === 'dark' ? 'dark' : 'light', p1 = tramo(t, ...TM.mon), p2 = tramo(t, ...TM.ani), p3 = tramo(t, ...TM.tun), fin = tramo(t, ...TM.fin), noche = suave(tramo(p3, .1, .85)) * (1 - suave(tramo(fin, .35, 1))); this.noche = noche;
-    this.avance = p3 > 0 ? Math.pow(tramo(t, TM.tun[0] + .3, TM.fin[0] + .38), 1.35) * 6.2 : 0; const fov = p2 <= 0 ? mz(50, 40, suave(p1)) : p3 <= 0 ? mz(40, 92, suave(p2)) : mz(92, 75, suave(p3)), h0 = cel ? .36 : .52, re = this.reloj;
+    this.avance = p3 > 0 ? Math.pow(tramo(t, TM.tun[0] + .3, TM.fin[0] + .38), 1.35) * 6.2 : 0; const fov = p2 <= 0 ? mz(50, 40, suave(p1)) : p3 <= 0 ? mz(40, 92, suave(p2)) : mz(92, 75, suave(p3)), h0 = cel ? .36 : .45, re = this.reloj;
     /* cuánto sale cada portada de su montón */
     const CUANTAS = cel ? 4 : 6;
     const abierto = p1 >= .92 && p2 < .04; for (const c of cs) { const va = abierto && c.e === this.sel && c.j < CUANTAS; c.dem = va ? (c.dem || 0) + dt : 0; c.sal = tope(c.sal + (va ? (c.dem > c.j * .055 ? 1 : 0) : -1) * dt / .72); }
-    let s = this.cabeza(t); const sv = this.cam.largo - 4.5; const hay = Math.min(CUANTAS, cs.filter(c => c.e === this.sel).length), h2 = cel ? .33 : .46, sv2 = this.cam2.largo - 4.2; let s2 = this.cabeza2(t, h2);
+    let s = this.cabeza(t); const sv = this.cam.largo - 4.5; const hay = Math.min(CUANTAS, cs.filter(c => c.e === this.sel).length), h2 = cel ? .33 : .4, sv2 = this.cam2.largo - 4.2; let s2 = this.cabeza2(t, h2);
     cs.forEach((c, i) => {
       let o, en = 0;
       const una = i < this.tren, dos = !una && i < this.tren + this.tren2;

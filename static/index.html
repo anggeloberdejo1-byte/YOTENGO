@@ -86,7 +86,7 @@
    ===================================================================== */
 *,*::before,*::after{box-sizing:border-box}
 html{font-synthesis:none;-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--tope) + var(--e4))}
-html,body{overflow-x:hidden}
+html,body{overflow-x:hidden;overscroll-behavior-x:none}   /* deslizar fuerte de lado en el trackpad no es 'atrás' */
 body{margin:0;background:var(--fondo);color:var(--tinta);font:400 var(--t-base)/1.5 var(--f-texto);
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 h1,h2,h3,p{margin:0}
@@ -3738,7 +3738,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.23-letras';
+const VERSION='2026.12.23-gesto';
 async function revisarVersion(){
   let v=null,red=true;try{const r=await fetch('/api/version',{cache:'no-store'});if(r.ok)v=(await r.json()).version;}catch(_){red=false;}
   sinMac=!red;avisoRed();

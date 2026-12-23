@@ -74,7 +74,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.23-letras"   # debe coincidir con la de la página
+VERSION = "2026.12.23-gesto"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -2160,7 +2160,17 @@ def _parte(t):
     return int(n) if n.isdigit() else _ROMANOS.get(n)
 
 
+_PEGADO_RE = re.compile(r"\(([^\W\d_]{1,3})\)(?=[^\W\d_])|(?<=[^\W\d_])\(([^\W\d_]{1,2})\)")
+_FEAT_RE = re.compile(r"\s*[\(\[]\s*(?:feat|ft|featuring|with|con)\b[^\)\]]*[\)\]]", re.I)
+
+
+def _despega(t):
+    """'(S)Hell' → 'SHell', 'Amor(es)' → 'Amores': esos paréntesis son letras de la palabra, no un aparte."""
+    return _PEGADO_RE.sub(lambda m: m.group(1) or m.group(2), t or "")
+
+
 def _palabras(t):
+    t = _despega(t)
     t = _PARTE_RE.sub(" ", (t or "").translate(_LETRAS))     # el número de parte se compara aparte
     t = unicodedata.normalize("NFKD", t.lower())
     t = "".join(c for c in t if not unicodedata.combining(c))
@@ -2392,7 +2402,9 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     except Exception as e:
         fallos += 1
         nota("error YT Music", str(e)[:120])
-    for consulta in (f"{artista} {titulo} {album}".strip(), f"{artista} {titulo}"):
+    # Los '[feat. ...]' del título y del disco solo estorban al buscar: se prueba también sin ellos.
+    solo = _FEAT_RE.sub("", titulo).strip() or titulo
+    for consulta in dict.fromkeys((f"{artista} {titulo} {album}".strip(), f"{artista} {titulo}", f"{artista} {solo}")):
         try:
             r_ = buscar(consulta, 10, cuenta=True)
             if not r_:
@@ -2406,9 +2418,9 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
             nota("error búsqueda", str(e)[:120])
     if amplia:
         # Segunda vuelta: más formas de buscar la misma canción (sin paréntesis, sin tildes, como video, como Topic).
-        limpio = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", titulo).strip() or titulo
+        limpio = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", _despega(titulo)).strip() or titulo
         sin_t = unicodedata.normalize("NFKD", f"{artista} {limpio}").encode("ascii", "ignore").decode()
-        extra = [f"{limpio} {artista}", sin_t, f"{artista} - Topic {limpio}", f"{limpio} {album}".strip()]
+        extra = [f"{solo} {artista}", f"{limpio} {artista}", sin_t, f"{artista} - Topic {limpio}", f"{limpio} {album}".strip()]
         for dentro in re.findall(r"[\(\[]([^\)\]]+)[\)\]]", titulo)[:1]:   # el título traducido: 'Kapalı Çarşı (Grand Bazaar)'
             if len(_palabras(dentro)) >= 2 and not VERSION_RE.search(dentro) and not re.search(r"\b(feat|ft|remaster\w*)\b", dentro, re.I):
                 extra.append(f"{artista} {dentro}")
