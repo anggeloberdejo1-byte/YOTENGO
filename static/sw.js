@@ -1,8 +1,9 @@
 /* YOTENGO — trabajador de la app: la deja abrir sin internet y sirve las canciones guardadas en el celular */
-const SHELL = 'yotengo-shell-v60';
-const DATOS = 'yotengo-datos-v60';
+const SHELL = 'yotengo-shell-v83';
+const DATOS = 'yotengo-datos-v73';
 const AUDIO = 'yotengo-audio';            // las canciones descargadas; no se borra al actualizar la app
-const BASICOS = ['/', '/manifest.json', '/icono-180.png', '/icono-192.png', '/icono-512.png'];
+const BASICOS = ['/', '/manifest.json', '/icono-180.png', '/icono-192.png', '/icono-512.png',
+  ...['vinilos.js', 'vinilos.css', 'brazo.webp', 'sombra.webp', 'boton.webp', 'chico.webp', 'lampara.webp', 'carton.webp'].map(x => '/vinilos/' + x), '/estudio/estudio.js', '/estudio/estudio.css'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(BASICOS)).then(() => self.skipWaiting()));
@@ -48,7 +49,7 @@ self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/offline/')) { e.respondWith(servirAudio(req)); return; }
-  if (/^\/api\/(estado|playlists(\/[^/]+)?|mio\/(likes|historial))$/.test(url.pathname)) { e.respondWith(redPrimero(req, DATOS)); return; }
+  if (/^\/api\/(estado|vinilos|playlists(\/[^/]+)?|mio\/(likes|historial))$/.test(url.pathname)) { e.respondWith(redPrimero(req, DATOS)); return; }
   if (url.pathname.startsWith('/api/')) return;                       // el resto necesita a la Mac
   if (req.mode === 'navigate' || BASICOS.includes(url.pathname)) { e.respondWith(redPrimero(req, SHELL)); return; }
 });

@@ -4,6 +4,7 @@ Inicio con recomendaciones propias, Me gusta, Seguir canales, historial y descar
 Abre http://127.0.0.1:5055
 """
 import base64
+import hashlib
 import html as html_mod
 import difflib
 import json
@@ -73,7 +74,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.13-tv"   # debe coincidir con la de la página
+VERSION = "2026.12.23-musica"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -269,7 +270,7 @@ def _dueno_de(marca):
             marcas[marca] = carpeta
             _marcas_pendientes.pop(marca, None)
             guardar()
-        cache_inicio.clear()
+        cache_inicio.clear(); ultimo_inicio.clear()
     return carpeta
 
 
@@ -329,7 +330,7 @@ def api_cuenta_perfil():
         else:
             marcas.pop(marca, None)
         guardar()
-    cache.clear(); cache_inicio.clear()
+    cache.clear(); cache_inicio.clear(); ultimo_inicio.clear()
     return jsonify(ok=True)
 
 
@@ -604,11 +605,92 @@ def feed_cuenta(nombre, n=36):
 
 # ------------------------------------------------------------------ inicio por estantes
 cache_inicio = CachePorCuenta()
+ultimo_inicio = CachePorCuenta()          # el último que se armó: se muestra enseguida mientras se hace uno nuevo
+
+
+NO_MUSICA = re.compile(r"\b(noticias?|noticiero|news|televisi[oó]n|cnn|espn|ufc\w*|nba|nfl|mlb|f[oó]rmula ?[1e]|conferencia|ma[ñn]anera|gobernador|elecciones|"
+                       r"congresista|pol[ií]tica|goles|highlights|podcast|cartoon|animated|full episodes?|cap[ií]tulos?|tr[aá]iler|gameplay)\b", re.I)
+
+
+def _musica_primero(lista):
+    """La música adelante y, al final, noticias, deportes y programas. No quita nada."""
+    limpio = lambda s: re.sub(r"[^\w\s]", " ", s or "")
+    propio = lambda v: re.search(r"(\s-\s*topic|vevo)$", v.get("canal") or "", re.I)
+    otros = {v["canal"] for v in lista if v.get("canal") and not propio(v) and (NO_MUSICA.search(limpio(v["canal"])) or NO_MUSICA.search(limpio(v.get("titulo"))))}
+    return sorted(lista, key=lambda v: v.get("canal") in otros)
+
+
+def _busquedas_suyas(consultas, n=6):
+    """Sus búsquedas para los estantes: las dos que más pesan y otras al azar entre las demás, sin repetir la misma idea."""
+    buenas, ya = [], []
+    for q in consultas:
+        tk = set(tokens(q))
+        if not tk or len(q) > 45 or "http" in q or "www." in q:
+            continue
+        if any(tk <= o or o <= tk for o in ya):          # «bob marley» y «bob marley live» son la misma idea
+            continue
+        ya.append(tk); buenas.append(q)
+    # las que nombran a alguien de su música van antes que las demás (películas, programas...)
+    nombres = {tk for l in [perfil["historial"], perfil["likes"]] + [pl["videos"] for pl in perfil["playlists"]] for v in l for tk in tokens(v.get("canal")) if len(tk) > 3}
+    cine = re.compile(r"\b(19|20)\d\d\b|\b(full|movie|film|mosfilm|pel[ií]culas?|trailer|tr[aá]iler|cap[ií]tulos?|episodios?|episode|temporada|entry|serie|gameplay)\b", re.I)
+    musica = [q for q in buenas if not cine.search(q) and any(tk in nombres for tk in tokens(q))]
+    otras = [q for q in buenas if q not in musica]
+    fijas, resto = (musica or buenas)[:2], musica[2:45]
+    k = max(0, n - 2)
+    varias = random.sample(resto, min(k, len(resto))) if k else []
+    faltan = [q for q in otras if q not in fijas and not cine.search(q)]
+    return fijas + varias + random.sample(faltan, min(max(0, n - len(fijas) - len(varias)), len(faltan)))
+
+
+def _estantes_propios(canales):
+    """Estantes hechos solo con lo suyo (lo que escucha, Me gusta y playlists): salen al instante, sin preguntarle a YouTube."""
+    ocultos, fichas = set(perfil["ocultos"]), {}
+    malos = ("[deleted", "[private", "video eliminado", "video privado", "deleted video", "private video")
+    sirve = lambda v: v.get("id") and v["id"] not in ocultos and v.get("miniatura") and not (v.get("titulo") or "").lower().startswith(malos)
+    for l in [perfil["historial"], perfil["likes"]] + [pl["videos"] for pl in perfil["playlists"]]:
+        for v in l:
+            if sirve(v) and (v["id"] not in fichas or not fichas[v["id"]].get("canal")):
+                fichas[v["id"]] = ficha(v)
+    ahora, peso, oidas = time.time(), defaultdict(float), {h["id"] for h in perfil["historial"]}
+    veces = defaultdict(int)
+    for e in perfil["eventos"]:
+        vid = e.get("id")
+        if e["tipo"] not in ("reproducir", "like", "descarga", "playlist") or not vid:
+            continue
+        oidas.add(vid)
+        veces[vid] += 1
+        peso[vid] += {"reproducir": 1, "like": 1.5}.get(e["tipo"], .8) * math.pow(.5, (ahora - e["t"]) / VIDA_MEDIA)
+        if vid not in fichas and re.fullmatch(r"[A-Za-z0-9_-]{11}", vid) and e.get("titulo"):
+            v = {"id": vid, "titulo": e["titulo"], "canal": e.get("canal") or "", "canal_url": None, "vistas": None,
+                 "duracion": (perfil["vistos"].get(vid) or [0, None])[1], "miniatura": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"}
+            if sirve(v):
+                fichas[vid] = v
+    azar = lambda l, n: random.sample(l, min(n, len(l)))
+    out = {}
+    out["masoidas"] = [("", [fichas[k] for k in sorted(veces, key=lambda k: -peso[k]) if veces[k] > 1 and k in fichas][:30])]
+    out["historial"] = [("", [h for h in perfil["historial"] if h["id"] not in ocultos])]
+    out["gusta"] = [("", azar([v for v in perfil["likes"] if sirve(v)], 60))]
+    por_canal = defaultdict(list)
+    for v in fichas.values():
+        if v.get("canal"):
+            por_canal[re.sub(r"\s*-\s*topic$", "", v["canal"], flags=re.I).strip()].append(v)
+    suyos = [c for c in dict.fromkeys(re.sub(r"\s*-\s*topic$", "", c, flags=re.I).strip() for c in canales) if len(por_canal.get(c, ())) >= 8]
+    out["canal"] = [(c, azar(por_canal[c], 24)) for c in suyos[:1] + azar(suyos[1:16], 2)]
+    # canciones de sus playlists que hace rato no pone; primero las de artistas que sí escucha
+    conocidos = set(list(canales)[:120])
+    lejos = [v for v in fichas.values() if v["id"] not in oidas and v.get("canal")]
+    cerca = [v for v in lejos if v["canal"] in conocidos]
+    out["olvidadas"] = [("", azar(cerca, 18) + azar([v for v in lejos if v["canal"] not in conocidos], 12))]
+    listas = [pl for pl in perfil["playlists"] if sum(1 for v in pl["videos"] if v.get("canal")) >= max(8, len(pl["videos"]) * .6)]
+    listas = [pl for pl in listas if len(pl["videos"]) >= 12] or listas
+    out["lista"] = [(pl["nombre"], azar([v for v in pl["videos"] if sirve(v)], 24)) for pl in azar(listas, 2)]
+    return out
 
 
 def armar_inicio():
     consultas, canales, palabras = intereses()
     excluir = set(perfil["descargados"]) | set(perfil["ocultos"])
+    propios = _estantes_propios(canales)
     tareas = []  # (clave_titulo, parametro, funcion)
 
     seguidos = perfil["siguiendo"][:6]
@@ -617,18 +699,19 @@ def armar_inicio():
     if perfil["config"].get("cuenta"):
         tareas.insert(0, ("youtube", "", lambda: feed_cuenta("inicio", 48)))
         tareas.append(("subs_yt", "", lambda: feed_cuenta("suscripciones", 30)))
-    likes = perfil["likes"][:2]
+    likes = perfil["likes"][:1] + random.sample(perfil["likes"][1:25], min(1, len(perfil["likes"][1:25])))
     for l in likes:
-        tareas.append(("like", l["titulo"], lambda l=l: buscar(f"{l['canal']} {' '.join(tokens(l['titulo'])[:3])}", 14)))
-    for q in consultas[:2]:
-        tareas.append(("busqueda", q, lambda q=q: buscar(q, 14)))
-    for c in [c for c in canales if c not in {s["nombre"] for s in seguidos}][:1]:
-        tareas.append(("canal", c, lambda c=c: buscar(c, 14)))
+        tareas.append(("like", l["titulo"], lambda l=l: buscar(f"{l['canal']} {' '.join(tokens(l['titulo'])[:3])}", 20)))
+    for q in _busquedas_suyas(consultas):
+        tareas.append(("busqueda", q, lambda q=q: buscar(q, 20)))
+    if not propios["canal"]:
+        for c in [c for c in canales if c not in {s["nombre"] for s in seguidos}][:1]:
+            tareas.append(("canal", c, lambda c=c: buscar(c, 20)))
     if len(palabras) >= 3:
         a, b = random.sample(palabras[:10], 2)
-        tareas.append(("descubre", f"{a} {b}", lambda q=f"{a} {b}": buscar(q, 14)))
-    for s in random.sample(SEMILLAS, 2 if len(tareas) > 3 else 4):
-        tareas.append(("semilla", s, lambda s=s: buscar(s, 14)))
+        tareas.append(("descubre", f"{a} {b}", lambda q=f"{a} {b}": buscar(q, 20)))
+    for s in random.sample(SEMILLAS, 1 if len(tareas) > 6 else 4):
+        tareas.append(("semilla", s, lambda s=s: buscar(s, 20)))
 
     res = {}
 
@@ -638,44 +721,54 @@ def armar_inicio():
         except Exception:
             res[i] = []
 
-    hilos = [HiloConCuenta(target=correr, args=(i, t[2])) for i, t in enumerate(tareas)]
+    hilos = [HiloConCuenta(target=correr, args=(i, t[2]), daemon=True) for i, t in enumerate(tareas)]
     [h.start() for h in hilos]
-    [h.join(timeout=45) for h in hilos]
+    limite = time.time() + (14 if sum(len(v) for l in propios.values() for _, v in l) > 40 else 45)   # con lo suyo ya hay de sobra: no se espera a lo que tarde
+    [h.join(timeout=max(.05, limite - time.time())) for h in hilos]
 
-    vistos, estantes, nuevos_seguidos = set(excluir), [], []
+    monton = defaultdict(list)          # clave -> [(parámetro, videos)]
+    for clave, l in propios.items():
+        monton[clave] += l
+    nuevos_seguidos = []
     for i, (clave, param, _) in enumerate(tareas):
-        lista = [v for v in res.get(i, []) if v["id"] not in vistos]
+        lista = [v for v in (res.get(i) or []) if v["id"] not in excluir]
         if clave == "seguidos":  # se juntan en un solo estante intercalado
             nuevos_seguidos.append(lista)
-            continue
-        lista = lista[:30 if clave in ("youtube", "subs_yt") else 14]
-        if len(lista) < 3:
-            continue
-        vistos.update(v["id"] for v in lista)
-        estantes.append({"clave": clave, "param": param, "videos": lista})
+        else:
+            monton[clave].append((param, _musica_primero(lista) if clave in ("youtube", "subs_yt") else lista))
+    mezcla = []
+    while any(nuevos_seguidos):
+        for l in nuevos_seguidos:
+            if l:
+                mezcla.append(l.pop(0))
+    monton["seguidos"].append(("", _musica_primero(mezcla)))
 
-    if nuevos_seguidos:
-        mezcla = []
-        while any(nuevos_seguidos):
-            for l in nuevos_seguidos:
-                if l:
-                    v = l.pop(0)
-                    if v["id"] not in vistos:
-                        vistos.add(v["id"]); mezcla.append(v)
-        if mezcla:
-            estantes.insert(0, {"clave": "seguidos", "param": "", "videos": mezcla[:20]})
-
-    historial = [h for h in perfil["historial"] if h["id"] not in perfil["ocultos"]][:14]
-    if len(historial) >= 3:
-        estantes.insert(min(2, len(estantes)), {"clave": "historial", "param": "", "videos": historial})
+    # lo suyo primero, alternado con lo que sale de sus búsquedas
+    orden = ("gusta", "historial", "youtube", "masoidas", "busqueda", "seguidos", "like", "canal", "busqueda", "lista", "olvidadas", "busqueda",
+             "subs_yt", "canal", "busqueda", "lista", "busqueda", "descubre", "canal", "like", "busqueda", "semilla", "semilla", "semilla", "semilla")
+    vistos, puestos = set(), {}
+    # nada se repite entre estantes: los que tienen menos de donde escoger eligen primero
+    for lugar, clave in sorted(enumerate(orden), key=lambda x: {"gusta": 0, "masoidas": 1, "historial": 2}.get(x[1], 3)):
+        if not monton[clave]:
+            continue
+        param, lista = monton[clave].pop(0)
+        unicos = []
+        for v in lista:
+            if v["id"] not in vistos and len(unicos) < (40 if clave in ("gusta", "historial", "youtube") else 30):
+                vistos.add(v["id"]); unicos.append(v)
+        if len(unicos) >= 3:
+            puestos[lugar] = {"clave": clave, "param": param, "videos": unicos}
+        else:
+            vistos -= {v["id"] for v in unicos}
+    estantes = [puestos[k] for k in sorted(puestos)]
 
     destacado = None
     for e in estantes:
-        if e["clave"] != "historial" and e["videos"]:
+        if e["videos"]:
             destacado = dict(e["videos"].pop(0), clave=e["clave"], param=e["param"])
             break
 
-    chips = list(dict.fromkeys(consultas[:4] + [s["nombre"] for s in seguidos[:3]] + random.sample(SEMILLAS, 4)))[:10]
+    chips = list(dict.fromkeys(_busquedas_suyas(consultas, 9) + [s["nombre"] for s in seguidos[:3]] + random.sample(SEMILLAS, 4)))[:14]
     return {"destacado": destacado, "estantes": estantes, "chips": chips}
 
 
@@ -774,8 +867,67 @@ def bajar_disco(cid, alb, jobs):
     try:
         _bajar_disco(cid, alb, jobs)
         _cola_discos(quitar=cid)
+        _a_apple_music(alb)
     finally:
         _discos_activos.discard(cid)
+
+
+# Al terminar un disco (o una playlist), lo pasa a la app Música del Mac: lo agrega a la biblioteca
+# (sale como disco, con su portada y en orden) y arma una playlist "Disco - Artista" con sus canciones.
+# Si ya estaba, no duplica nada. Solo en Mac; se apaga con YOTENGO_SIN_APPLE_MUSIC=1.
+_SCRIPT_APPLE_MUSIC = """
+on run argv
+    set nombre to item 1 of argv
+    set archivos to {}
+    repeat with i from 2 to count of argv
+        set end of archivos to (POSIX file (item i of argv))
+    end repeat
+    set nuevas to 0
+    tell application "Music"
+        if exists (user playlist nombre) then
+            set pl to user playlist nombre
+        else
+            set pl to make new user playlist with properties {name:nombre}
+        end if
+        repeat with f in archivos
+            try
+                set t to add (contents of f)
+                set pid to persistent ID of t
+                if not (exists (some track of pl whose persistent ID is pid)) then
+                    duplicate t to pl
+                    set nuevas to nuevas + 1
+                end if
+            end try
+        end repeat
+    end tell
+    return nuevas
+end run
+"""
+
+
+def _a_apple_music(alb):
+    if sys.platform != "darwin" or os.environ.get("YOTENGO_SIN_APPLE_MUSIC"):
+        return
+    if not Path("/System/Applications/Music.app").exists():
+        return
+    carpeta = _carpeta_de(alb)
+    archivos = sorted(str(p) for p in carpeta.glob("*.mp3") if not p.name.endswith(".tmp.mp3"))
+    if not archivos:
+        return
+    if alb.get("es_playlist"):
+        nombre = alb.get("titulo") or carpeta.name
+    else:
+        nombre = f'{alb.get("titulo")} - {alb.get("artista")}' if alb.get("titulo") else carpeta.name
+    try:
+        r = subprocess.run(["osascript", "-", nombre, *archivos], input=_SCRIPT_APPLE_MUSIC,
+                           capture_output=True, text=True, timeout=900)
+        if r.returncode:
+            print("Apple Music: no pude pasar", nombre, "-", r.stderr.strip()[:300])
+        else:
+            print(f"Apple Music: {nombre} ({r.stdout.strip()} canciones nuevas en la playlist)")
+            registrar("apple_music", titulo=nombre, canciones=len(archivos))
+    except Exception as e:
+        print("Apple Music: no pude pasar", nombre, "-", e)
 
 
 def _carpeta_de(alb):
@@ -789,6 +941,7 @@ def _bajar_disco(cid, alb, jobs):
     if not alb.get("es_playlist") and not tapa.exists():
         url = alb.get("portada") or ""
         url = re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", "/1200x1200bb.jpg", url)      # Apple: la portada grande
+        url = re.sub(r"(coverartarchive\.org/release/[^/]+/front)-\d+$", r"\1-1200", url)   # MusicBrainz: también
         if url:
             try:
                 with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": NAV_UA}), timeout=20) as r:
@@ -1368,8 +1521,9 @@ def _calcular_onda(vid):
     import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="onda_"))
     try:
-        info = info_video(vid)
-        if es_vivo(info) or info.get("live_status") in ("is_upcoming", "post_live"):
+        archivo = _archivo_local(vid)
+        info = {} if archivo else info_video(vid)
+        if not archivo and (es_vivo(info) or info.get("live_status") in ("is_upcoming", "post_live")):
             raise ValueError("en_vivo")
         base = ({"quiet": True, "no_warnings": True, "extractor_args": {"youtube": {"player_client": ["mweb"]}}}
                 if cuenta_bloqueada() else opciones_base(con_cuenta=True))
@@ -1377,9 +1531,10 @@ def _calcular_onda(vid):
             "format": "worstaudio[acodec!=none]/worstaudio/bestaudio/worst",
             "outtmpl": str(tmp / "a.%(ext)s"), "noplaylist": True, "quiet": True, "no_warnings": True,
         }
-        with yt_dlp.YoutubeDL(opc) as ydl:
-            ydl.download([f"https://www.youtube.com/watch?v={vid}"])
-        archivo = next((p for p in tmp.iterdir() if p.is_file()), None)
+        if not archivo:
+            with yt_dlp.YoutubeDL(opc) as ydl:
+                ydl.download([f"https://www.youtube.com/watch?v={vid}"])
+            archivo = next((p for p in tmp.iterdir() if p.is_file()), None)
         if not archivo:
             raise ValueError("no se bajó el audio")
         # 3 bandas como Rekordbox: bajos (<200 Hz), medios (200 Hz–2,5 kHz) y agudos (>2,5 kHz).
@@ -1420,6 +1575,7 @@ def _calcular_onda(vid):
 
 @app.get("/api/onda/<vid>")
 def api_onda(vid):
+    vid = vid.replace(":", "-")
     if not re.fullmatch(r"[\w-]{6,20}", vid):
         return jsonify(error="id"), 400
     hecho = ONDAS_DIR / f"{vid}.3b.json"
@@ -1527,22 +1683,37 @@ def api_flujo(vid):
         print(f"  [YOTENGO] flujo {vid} {tipo} {rango}: {repr(err)[:200]}", flush=True)
         return jsonify({"error": "YouTube no entregó el archivo"}), 502
 
+    # El motor de Safari (el de todos los navegadores del iPhone) pide la canción una sola vez y se queda con lo que
+    # le llegue: con un solo pedazo la cortaba a los 4 minutos. A él se le entrega seguida, pedazo tras pedazo.
+    nav, tam = request.headers.get("User-Agent", ""), re.search(r"/(\d+)$", origen.headers.get("Content-Range") or "")
+    safari = "AppleWebKit" in nav and not re.search(r"Chrom|Android", nav)
+    seguida = int(tam.group(1)) if safari and tam and not (m and m.group(2)) else 0
+
     def trozos():
+        o, pos, desde = origen, ini, ini
         try:
             while True:
-                b_ = origen.read(64 * 1024)
-                if not b_:
+                b_ = o.read(64 * 1024)
+                if b_:
+                    pos += len(b_)
+                    yield b_
+                elif desde < pos < seguida:         # se acabó el pedazo, pero no la canción
+                    o.close()
+                    desde = pos
+                    o = _abrir_origen(vid, tipo, calidad, compat, f"bytes={pos}-{min(pos + PEDAZO, seguida) - 1}")
+                else:
                     break
-                yield b_
         except Exception:
             pass
         finally:
-            origen.close()
+            o.close()
 
     salida = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
     for k in ("Content-Type", "Content-Length", "Content-Range"):
         if origen.headers.get(k):
             salida[k] = origen.headers[k]
+    if seguida:
+        salida["Content-Length"], salida["Content-Range"] = str(seguida - ini), f"bytes {ini}-{seguida - 1}/{seguida}"
     estado = origen.status
     if estado == 200 and not salida.get("Content-Range") and salida.get("Content-Length"):
         total = int(salida["Content-Length"])
@@ -1657,6 +1828,96 @@ def pistas_deezer(dz_id):
             for k, t in enumerate(d.get("data") or [])]
 
 
+# ---- MusicBrainz: tercera fuente oficial, para los discos que no están ni en Apple ni en Deezer
+# (ediciones de sellos chicos, world music, discos viejos). Trae la lista oficial de canciones con su
+# duración, y la portada sale del Cover Art Archive. El audio se busca en YouTube igual que siempre.
+_candado_mb = threading.Lock()
+_ultimo_mb = [0.0]
+
+
+def musicbrainz(ruta, **params):
+    """MusicBrainz pide no más de una consulta por segundo; si está ocupado, se espera y se reintenta."""
+    params["fmt"] = "json"
+    url = "https://musicbrainz.org/ws/2/" + ruta + "?" + urllib.parse.urlencode(params)
+    ultimo_error = None
+    for intento in range(4):
+        with _candado_mb:
+            espera = _ultimo_mb[0] + 1.1 - time.time()
+            if espera > 0:
+                time.sleep(espera)
+            _ultimo_mb[0] = time.time()
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "YOTENGO/1.0 (reproductor personal)", "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                d = json.loads(r.read().decode("utf-8", "ignore"))
+            if isinstance(d, dict) and d.get("error"):
+                raise ValueError(str(d["error"])[:120])
+            return d
+        except Exception as e:                  # 503 / "busy": se reintenta con más calma
+            ultimo_error = e
+            time.sleep(1.5 * (intento + 1))
+    raise ultimo_error
+
+
+def _artista_mb(creditos):
+    return "".join((c.get("name") or (c.get("artist") or {}).get("name", "")) + (c.get("joinphrase") or "")
+                   for c in creditos or []).strip()
+
+
+def _tapa_mb(mbid, tam=500):
+    return f"https://coverartarchive.org/release/{mbid}/front-{tam}"
+
+
+def albumes_musicbrainz(q):
+    """Discos de MusicBrainz que coinciden con la búsqueda (todas o casi todas las palabras en el disco + artista)."""
+    palabras = [w for w in normal(q).split() if len(w) > 1]
+    if not palabras:
+        return []
+    texto = " ".join(palabras)
+    d = musicbrainz("release/", query=f"release:({texto})^2 OR artist:({texto})", limit=40)
+    out, vistos = [], set()
+    for r in d.get("releases") or []:
+        if not r.get("track-count") or (r.get("score") or 0) < 40:
+            continue
+        artista = _artista_mb(r.get("artist-credit"))
+        junto = set(normal(f'{r.get("title")} {artista}').split())
+        if sum(w in junto for w in palabras) < max(1, round(len(palabras) * 0.8)):
+            continue
+        clave = (normal(r.get("title")), normal(artista)[:20])
+        if clave in vistos:                 # otras ediciones del mismo disco: basta con la primera
+            continue
+        vistos.add(clave)
+        grupo = r.get("release-group") or {}
+        tipo = {"Album": "album", "EP": "ep", "Single": "single"}.get(grupo.get("primary-type"), "album")
+        out.append({"id": "mb-" + r["id"], "titulo": r.get("title") or "", "artista": artista,
+                    "anio": (r.get("date") or "")[:4], "portada": _tapa_mb(r["id"]), "pistas": r.get("track-count") or 0,
+                    "genero": "", "explicito": False, "pais": r.get("country") or "", "tipo": tipo,
+                    "fecha": r.get("date") or "", "fuente": "musicbrainz"})
+    return out[:20]
+
+
+def album_musicbrainz(mbid):
+    """El disco con su lista oficial de canciones (todas las caras/CDs, en orden)."""
+    r = musicbrainz("release/" + mbid, inc="recordings artist-credits release-groups")
+    artista = _artista_mb(r.get("artist-credit"))
+    hay_tapa = (r.get("cover-art-archive") or {}).get("front")
+    pistas = []
+    for m in r.get("media") or []:
+        for t in m.get("tracks") or []:
+            pistas.append({"n": t.get("position") or len(pistas) + 1, "disco": m.get("position") or 1,
+                           "titulo": t.get("title") or (t.get("recording") or {}).get("title") or "",
+                           "artista": _artista_mb(t.get("artist-credit")) or artista,
+                           "duracion": round((t.get("length") or (t.get("recording") or {}).get("length") or 0) / 1000) or None,
+                           "video": None})
+    grupo = r.get("release-group") or {}
+    alb = {"id": "mb-" + mbid, "titulo": r.get("title") or "", "artista": artista,
+           "anio": (r.get("date") or grupo.get("first-release-date") or "")[:4],
+           "portada": _tapa_mb(mbid) if hay_tapa else None, "pistas": len(pistas), "genero": "", "explicito": False,
+           "pais": r.get("country") or "", "tipo": {"EP": "ep", "Single": "single"}.get(grupo.get("primary-type"), "album"),
+           "fecha": r.get("date") or "", "fuente": "musicbrainz"}
+    return alb, pistas
+
+
 def album_deezer(artista, titulo):
     """El mismo disco en Deezer (mismo nombre y mismo artista), o None."""
     for q in (f'artist:"{artista}" album:"{titulo}"', f"{artista} {titulo}"):
@@ -1682,24 +1943,42 @@ def ficha_album(r):
             "pais": r.get("_pais") or PAIS_CATALOGO}
 
 
+def _ytm_albumes(q, n=20):
+    """Discos de YouTube Music para una búsqueda, con la API de YouTube Music (la que usa su propia web).
+    yt-dlp ya no trae el nombre de los discos en las búsquedas y no abre las páginas MPREb_; aquí sale todo:
+    nombre, artista, año, portada y la lista OLAK5uy_ del disco (esa sí la abre yt-dlp)."""
+    d = _ytm("search", {"query": q, "params": "EgWKAQIYAWoKEAkQBRAKEAMQBA%3D%3D"})      # filtro: solo álbumes
+    out = []
+    for r_ in _claves(d, "musicResponsiveListItemRenderer"):
+        cols = [[x.get("text", "") for x in ((c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or []]
+                for c in r_.get("flexColumns") or []]
+        if not cols or not cols[0]:
+            continue
+        pl = re.search(r'"playlistId":\s*"(OLAK5uy_[A-Za-z0-9_-]+)"', json.dumps(r_))
+        if not pl:
+            continue
+        partes = [x.strip() for x in "".join(cols[1] if len(cols) > 1 else []).split("•") if x.strip()]
+        tipo = partes.pop(0) if partes else ""
+        anio = partes.pop() if partes and re.fullmatch(r"\d{4}", partes[-1]) else ""
+        fotos = [x for x in _claves(r_.get("thumbnail") or {}, "thumbnails")]
+        fotos = [x for x in (fotos[0] if fotos else []) if x.get("url")]
+        foto = max(fotos, key=lambda x: x.get("width") or 0)["url"] if fotos else None
+        if foto:
+            foto = re.sub(r"=w\d+-h\d+", "=w544-h544", foto)
+        out.append({"titulo": "".join(cols[0]), "artista": ", ".join(partes), "anio": anio, "tipo_ytm": tipo,
+                    "portada": foto, "url": "https://music.youtube.com/playlist?list=" + pl.group(1)})
+        if len(out) >= n:
+            break
+    return out
+
+
 def albumes_youtube(q):
     """Plan B: álbumes que solo están en YouTube Music (música latina antigua, ediciones locales)."""
-    opts = opciones_base(con_cuenta=True)
-    opts.update({"skip_download": True, "extract_flat": True, "playlistend": 20})
-    with yt_dlp.YoutubeDL(opts) as y:
-        info = y.extract_info("https://music.youtube.com/search?q=" + urllib.parse.quote(q) + "#albums", download=False)
     out = []
-    for e in (info or {}).get("entries") or []:
-        url = e.get("url") or ""
-        if not url or not e.get("title"):
-            continue
-        fotos = [x for x in (e.get("thumbnails") or []) if x.get("url")]
-        foto = max(fotos, key=lambda x: (x.get("width") or 0)).get("url") if fotos else None
-        artistas = e.get("artists") or ([e["uploader"]] if e.get("uploader") else [])
-        out.append({"id": "yt-" + base64.urlsafe_b64encode(url.encode()).decode().rstrip("="),
-                    "titulo": e["title"], "artista": ", ".join(a if isinstance(a, str) else a.get("name", "") for a in artistas),
-                    "anio": str(e.get("release_year") or ""), "portada": foto, "pistas": e.get("playlist_count") or 0,
-                    "genero": "", "explicito": False, "fuente": "youtube"})
+    for e in _ytm_albumes(q, 20):
+        out.append({"id": "yt-" + base64.urlsafe_b64encode(e["url"].encode()).decode().rstrip("="),
+                    "titulo": e["titulo"], "artista": e["artista"], "anio": e["anio"], "portada": e["portada"],
+                    "pistas": 0, "genero": "", "explicito": False, "fuente": "youtube"})
     return out
 
 
@@ -1768,12 +2047,24 @@ def api_albumes():
         return jsonify([])
     q = limpiar(q0)
 
-    if request.args.get("fuente") == "yt":          # YouTube Music llega después, por separado
-        try:
-            extra = con_cache(("alby2", q.lower()), lambda: albumes_youtube(q), ttl=6 * 3600)
-        except Exception:
-            extra = []
-        return jsonify([dict(a, tipo="album", fecha="", del_artista=False) for a in extra])
+    if request.args.get("fuente") == "yt":          # YouTube Music y MusicBrainz llegan después, por separado
+        def de_yt():
+            try:
+                return [dict(a, tipo="album", fecha="") for a in con_cache(("alby2", q.lower()), lambda: albumes_youtube(q), ttl=6 * 3600)]
+            except Exception:
+                return []
+
+        def de_mb():                  # los discos que no están ni en Apple ni en Deezer
+            try:
+                return con_cache(("albmb", q.lower()), lambda: albumes_musicbrainz(q), ttl=24 * 3600)
+            except Exception as e:
+                print("MusicBrainz:", e)
+                return []
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_yt, f_mb = ex.submit(de_yt), ex.submit(de_mb)
+            extra = f_yt.result() + f_mb.result()
+        return jsonify([dict(a, del_artista=False) for a in extra])
 
     def todo():
         tareas = [("disc", pais) for pais in CATALOGOS] + [("busq", pais) for pais in CATALOGOS] + [("dz", "")]
@@ -1927,12 +2218,67 @@ def _quitar_artista(titulo, artista):
     return t
 
 
+def _con_prefijo(titulo, artista):
+    """'Istanbul Oriental Ensemble Paşa Selim' (el artista pegado al título, sin guion) → 'pasa selim'.
+    None si el título no empieza con el nombre del artista (de al menos dos palabras o 6 letras)."""
+    pt, pa = normal(titulo).split(), normal(artista).split()
+    if not pa or len(pt) <= len(pa) or (len(pa) < 2 and len(pa[0]) < 6):
+        return None
+    if all(difflib.SequenceMatcher(None, x, y).ratio() >= 0.8 for x, y in zip(pa, pt)):
+        return " ".join(pt[len(pa):])
+    return None
+
+
+def _sin_disco(v_titulo, album):
+    """'Sultan's Secret Door 4) Roman II (...)' → 'roman ii': fuera el nombre del disco y el número de pista."""
+    pt = normal(re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", v_titulo or "")).split()     # sin '(Artista)' del final
+    pa = normal(album).split()
+    if not pa or len(pt) <= len(pa) or len(" ".join(pa)) < 5:
+        return None
+    if not all(difflib.SequenceMatcher(None, x, y).ratio() >= 0.8 for x, y in zip(pa, pt)):
+        return None
+    resto = pt[len(pa):]
+    if resto and resto[0].isdigit() and len(resto[0]) <= 2:
+        resto = resto[1:]
+    return " ".join(resto) or None
+
+
+def _sim_titulo(v_titulo, titulo, artista, guion=True, album=""):
+    """Parecido del título de un video con la canción, probando también sin el artista pegado delante,
+    con lo que va después del guion ('Otro Artista - Canción') y, en discos con el título traducido
+    entre paréntesis ('Kapalı Çarşı (Grand Bazaar)'), con la traducción."""
+    formas = [titulo]
+    for dentro in re.findall(r"[\(\[]([^\)\]]+)[\)\]]", titulo or ""):
+        if len(_palabras(dentro)) >= 2 and not VERSION_RE.search(dentro) and not _PARTE_RE.search(dentro) \
+                and not re.search(r"\b(feat|ft|with|con|remaster\w*|mono|stereo|from|de la|del film\w*|soundtrack|bso|theme|tema de)\b", dentro, re.I):
+            formas.append(dentro)
+    if re.search(r" / | - ", titulo or ""):          # popurrí: 'Ke Jati Den Ma To Les - Ta Lefta / Indim Havuz Basina'
+        primera = re.split(r" / | - ", titulo)[0]
+        if len(_palabras(primera)) >= 2:
+            formas.append(primera)
+    def mejor(x):
+        return max(sim(x, f) for f in formas) if x else 0.0
+    s_ = mejor(_quitar_artista(v_titulo, artista))
+    if s_ < 0.8:
+        s_ = max(s_, mejor(_con_prefijo(v_titulo, artista)))
+    if s_ < 0.8 and album:
+        s_ = max(s_, mejor(_sin_disco(v_titulo, album)))
+    if guion and s_ < 0.8 and " - " in (v_titulo or ""):
+        s_ = max(s_, mejor(v_titulo.split(" - ", 1)[1]))
+    return s_
+
+
 def _es_del_artista(v, artista):
     canal = re.sub(r"\s*-\s*Topic$|VEVO$", "", v.get("canal") or "", flags=re.I)
     if sim(canal, artista) >= 0.6 or (" - " in (v.get("titulo") or "") and sim(v["titulo"].split(" - ")[0], artista) >= 0.6):
         return True
     if v.get("artista") and nombre_dentro(artista, v["artista"]):
         return True                                    # los datos de música del video dicen que es de él
+    if _con_prefijo(v.get("titulo") or "", artista):
+        return True                                    # 'Istanbul Oriental Ensemble Paşa Selim': como 'Artista - Canción'
+    if (len(normal(artista).split()) >= 2 or len(normal(artista)) >= 6) and re.search(r"[\(\[]", v.get("titulo") or "") \
+            and any(nombre_dentro(artista, x) for x in re.findall(r"[\(\[]([^\)\]]+)[\)\]]", v.get("titulo") or "")):
+        return True                                    # 'Roman II (Burhan Öçal & Istanbul Oriental Ensemble)'
     # 'Orquesta Zaperoko La Resistencia Salsera del Callao' es el canal de Zaperoko; un canal de fans o de un DJ no.
     if re.search(r"\b(fans?|tribut\w*|cover\w*|karaoke|dj\w*|remix\w*|lyrics?|letra)\b", canal, re.I):
         return False
@@ -1948,15 +2294,15 @@ def _dur_ok(a, b, holgura=None):
 def album_en_youtube(artista, titulo, pistas_apple=None):
     """Busca en YouTube Music EL disco (mismo nombre, mismo artista) y devuelve sus canciones en orden.
     Si hay lista de Apple, se queda con la edición que más canciones coincide."""
-    q = urllib.parse.quote(f"{artista} {titulo}")
-    opts = opciones_base(con_cuenta=True)
-    opts.update({"skip_download": True, "extract_flat": True, "playlistend": 10})
-    with yt_dlp.YoutubeDL(opts) as y:
-        info = y.extract_info(f"https://music.youtube.com/search?q={q}#albums", download=False)
+    try:
+        encontrados = _ytm_albumes(f"{artista} {titulo}", 10)
+    except Exception as e:
+        print("YouTube Music (discos):", e)
+        encontrados = []
     mejor, puntos_mejor = [], 0
     revisados = 0
-    for e in (info or {}).get("entries") or []:
-        nombre = re.sub(r"^(Album|EP|Single)\s*-\s*", "", e.get("title") or "")
+    for e in encontrados:
+        nombre = re.sub(r"^(Album|EP|Single)\s*-\s*", "", e.get("titulo") or "")
         url = e.get("url") or ""
         # A veces YouTube Music manda el disco SIN nombre en la búsqueda: se abre igual y se mira por dentro.
         if not url or (nombre and sim(nombre, titulo) < 0.8) or revisados >= 4:
@@ -2063,6 +2409,9 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
         limpio = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", titulo).strip() or titulo
         sin_t = unicodedata.normalize("NFKD", f"{artista} {limpio}").encode("ascii", "ignore").decode()
         extra = [f"{limpio} {artista}", sin_t, f"{artista} - Topic {limpio}", f"{limpio} {album}".strip()]
+        for dentro in re.findall(r"[\(\[]([^\)\]]+)[\)\]]", titulo)[:1]:   # el título traducido: 'Kapalı Çarşı (Grand Bazaar)'
+            if len(_palabras(dentro)) >= 2 and not VERSION_RE.search(dentro) and not re.search(r"\b(feat|ft|remaster\w*)\b", dentro, re.I):
+                extra.append(f"{artista} {dentro}")
         try:
             q = urllib.parse.quote(f"{artista} {limpio}")
             cand += [dict(v, _ytm=True) for v in extraer(f"https://music.youtube.com/search?q={q}#videos", con_cuenta=True, n=8)]
@@ -2087,7 +2436,7 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     cand = list(juntas.values())
     # Se le pregunta al propio video (de quién es, de qué disco, cuánto dura) a los que tienen el mismo título.
     # Así se elige la grabación de ESTE disco y no la misma canción de otro disco.
-    previas = [v for v in cand if sim(_quitar_artista(v["titulo"], artista), titulo) >= 0.8
+    previas = [v for v in cand if _sim_titulo(v["titulo"], titulo, artista, album=album) >= 0.8
                and not (_versiones(v["titulo"]) - _versiones(titulo))]
     previas.sort(key=lambda v: (not (v.get("canal") or "").endswith(" - Topic"), bool(v.get("canal"))))
     def preguntar(v):
@@ -2106,10 +2455,16 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     respaldo, p_resp = None, 0
     copia, p_copia = None, 0          # la misma grabación subida por otra persona (dura exactamente igual)
     version, p_ver = None, 0          # la misma canción del mismo artista, en otra versión (en vivo...)
+    otro_nombre, p_otro = None, 0     # 'Otro Nombre - Canción' que dura exactamente igual
     for k, v in enumerate(cand):
-        t = _quitar_artista(v["titulo"], artista)
-        s_ = sim(t, titulo)
+        s_ = _sim_titulo(v["titulo"], titulo, artista, guion=False, album=album)
         if s_ < 0.8:
+            # 'Otro Nombre - Canción' (p. ej. el disco a nombre del director del grupo): solo vale si dura
+            # exactamente lo mismo, y solo si no hay ninguna grabación oficial del artista.
+            s2 = _sim_titulo(v["titulo"], titulo, artista, album=album)
+            if s2 >= 0.8 and not (_versiones(v["titulo"]) - _versiones(titulo)) \
+                    and _dur_ok(duracion, v.get("duracion"), holgura=2) and s2 * 2 - k * 0.05 > p_otro:
+                otro_nombre, p_otro = v, s2 * 2 - k * 0.05
             nota("otro título", v["titulo"], v.get("canal"), round(s_, 2))
             continue                                   # otro título
         topic = (v.get("canal") or "").endswith(" - Topic")
@@ -2136,7 +2491,7 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
                     respaldo, p_resp = v, pr
             continue
         p = s_ * 2 + (1.5 if d else 0) + (1.5 if topic else 0) + (3 if mismo_disco else 0) \
-            + (0.5 if v.get("_ytm") else 0) - k * 0.05
+            + (0.5 if v.get("_ytm") else 0) - min(k, 12) * 0.05      # lo de las búsquedas a fondo llega al final de la lista
         if d is None and not topic and not mismo_disco:
             p -= 1.5                                   # sin duración para comparar: solo si es audio oficial
         nota("candidata", v["titulo"], v.get("canal"), v.get("duracion"), v.get("album_yt"), round(p, 2))
@@ -2150,6 +2505,9 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     if respaldo:
         nota("se usa otra grabación oficial", respaldo["titulo"], respaldo.get("canal"), respaldo.get("album_yt"))
         return dict(respaldo, _otra=True)
+    if otro_nombre:
+        nota("se usa la misma grabación a otro nombre", otro_nombre["titulo"], otro_nombre.get("canal"), otro_nombre.get("duracion"))
+        return otro_nombre
     if version:
         nota("se usa otra versión del mismo artista", version["titulo"], version.get("canal"))
         return dict(version, _otra=True)
@@ -2173,6 +2531,22 @@ def api_album(cid):
             return jsonify({"error": str(e)[:200]}), 502
         alb = ficha_deezer(a)
         alb["fuente"] = "deezer"
+        for p_ in pistas:
+            p_["id"] = None
+            p_["miniatura"] = alb["portada"]
+            p_["canal"] = p_["artista"] = p_["artista"] or alb["artista"]
+        alb["canciones"] = pistas
+        alb["duracion_total"] = sum(p_["duracion"] or 0 for p_ in pistas)
+        alb["resolviendo"] = bool(pistas)
+        cache_album[cid] = (time.time(), alb)
+        if pistas:
+            HiloConCuenta(target=resolver_album, args=(cid,), daemon=True).start()
+        return jsonify(alb)
+    if cid.startswith("mb-"):            # disco de MusicBrainz: lista oficial, y el audio se busca en YouTube
+        try:
+            alb, pistas = album_musicbrainz(cid[3:])
+        except Exception as e:
+            return jsonify({"error": str(e)[:200]}), 502
         for p_ in pistas:
             p_["id"] = None
             p_["miniatura"] = alb["portada"]
@@ -2472,7 +2846,7 @@ def api_diag_pista():
     d, al = request.args.get("dur", type=float), request.args.get("album", "")
     motivos = []
     try:
-        v = buscar_pista(a, t, d, al, motivos)
+        v = buscar_pista(a, t, d, al, motivos, amplia=bool(request.args.get("amplia")))
     except Exception as e:
         return jsonify(elegido=None, error=str(e)[:200], motivos=motivos)
     return jsonify(elegido=v, motivos=motivos)
@@ -3330,11 +3704,27 @@ def _silencio(fn):
 @app.get("/api/inicio")
 def api_inicio():
     if request.args.get("nuevo"):
-        cache_inicio.clear()
+        cache_inicio.clear(); ultimo_inicio.clear()
     hit = cache_inicio.get("x")
     if not hit or time.time() - hit[0] > 1200:
+        previo = None if request.args.get("nuevo") else ultimo_inicio.get("x")
+        if previo and time.time() - previo[0] < 43200:      # ya hay uno: se muestra ese al instante y se arma otro por detrás
+            if time.time() - previo[0] > 240 and not ultimo_inicio.get("armando"):
+                ultimo_inicio["armando"] = True
+
+                def otro():
+                    try:
+                        cache_inicio["x"] = ultimo_inicio["x"] = (time.time(), armar_inicio())
+                    finally:
+                        ultimo_inicio["armando"] = False
+                HiloConCuenta(target=otro, daemon=True).start()
+            ocultos, d = set(perfil["ocultos"]), previo[1]          # lo que ocultó después de armarse tampoco sale
+            if ocultos:
+                d = dict(d, estantes=[dict(e, videos=[v for v in e["videos"] if v["id"] not in ocultos]) for e in d["estantes"]],
+                         destacado=d["destacado"] if (d["destacado"] or {}).get("id") not in ocultos else None)
+            return jsonify(d)
         hit = (time.time(), armar_inicio())
-        cache_inicio["x"] = hit
+        cache_inicio["x"] = ultimo_inicio["x"] = hit
     return jsonify(hit[1])
 
 
@@ -3707,6 +4097,220 @@ def api_playlists():
 def api_playlist(pid):
     l = buscar_playlist(pid)
     return (jsonify(l), 200) if l else (jsonify({"error": "no existe"}), 404)
+
+
+# ------------------------------------------------------------------ la Biblioteca suena: los archivos descargados
+# Cada archivo de la carpeta de descargas es una canción más. Su id es "loc:" y 12 letras que salen de su ruta.
+_locales = {"por_id": {}, "leidos": {}, "listos": []}      # leidos: ruta -> (fecha, datos), para no abrirlos dos veces
+_locales_candado = threading.Lock()
+_AUDIOS = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".webm": "audio/webm"}
+
+
+def _leer_local(p, rel):
+    """Título, artista, disco, número y duración que el archivo trae por dentro; si no trae, salen de su nombre."""
+    d = {"titulo": "", "artista": "", "disco": "", "de": "", "n": 0, "dur": 0}
+    try:
+        from mutagen import File
+        f = File(str(p))
+        g = (f.tags if f is not None else None) or {}
+
+        def uno(*claves):
+            for c in claves:
+                v = g.get(c)
+                if v:
+                    v = getattr(v, "text", v)
+                    v = v[0] if isinstance(v, (list, tuple)) else v
+                    return ("/".join(map(str, v)) if isinstance(v, tuple) else str(v)).strip()
+            return ""
+        d.update(titulo=uno("TIT2", "\xa9nam"), artista=uno("TPE1", "\xa9ART"), disco=uno("TALB", "\xa9alb"), de=uno("TPE2", "aART"),
+                 n=int((re.match(r"\d+", uno("TRCK", "trkn")) or [0])[0]), dur=int(getattr(f.info, "length", 0) or 0) if f is not None else 0)
+    except Exception:
+        pass
+    nombre = re.match(r"(?:(\d{1,3})\s*[-.]\s*)?(.+)$", p.stem)
+    d["titulo"] = d["titulo"] or nombre[2]
+    d["n"] = d["n"] or int(nombre[1] or 0)
+    h = hashlib.sha1(rel.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    return {"id": "loc:" + h, "titulo": d["titulo"], "canal": re.sub(r"\s*-\s*Topic$", "", d["artista"]), "canal_url": None, "duracion": d["dur"] or None,
+            "vistas": None, "miniatura": f"/api/archivo/{h}/portada", "_n": d["n"], "_disco": d["disco"], "_de": d["de"]}
+
+
+def _repasar_locales():
+    """Mira la carpeta y lee solo los archivos nuevos o cambiados. Devuelve las carpetas con sus canciones."""
+    with _locales_candado:
+        leidos, por_id, carpetas = _locales["leidos"], {}, {}
+        for p in DOWNLOAD_DIR.rglob("*.*"):
+            if p.suffix.lower() not in _AUDIOS or p.name.startswith("."):
+                continue
+            try:
+                fecha = p.stat().st_mtime
+            except OSError:
+                continue
+            rel = p.relative_to(DOWNLOAD_DIR).as_posix()
+            ya = leidos.get(rel)
+            if not ya or ya[0] != fecha:
+                ya = leidos[rel] = (fecha, _leer_local(p, rel))
+            v = ya[1]
+            por_id[v["id"][4:]] = p
+            carpetas.setdefault(rel.rpartition("/")[0], []).append((v["_n"] or 999, rel, fecha, v))
+        _locales["por_id"] = por_id
+    out = []
+    for c, vs in carpetas.items():
+        vs.sort(key=(lambda x: -x[2]) if not c else (lambda x: x[:2]))        # sueltas: la más nueva primero; discos: en su orden
+        datos = [x[3] for x in vs]
+        discos, de = {v["_disco"] for v in datos}, {v["_de"] or v["canal"] for v in datos}
+        lista = len(discos) > 1                                               # una playlist bajada: cada canción es de otro disco
+        out.append({"id": "mac:" + (hashlib.sha1(c.encode("utf-8", "surrogatepass")).hexdigest()[:10] if c else "sueltas"),
+                    "nombre": "" if not c else c.rpartition("/")[2] if lista else (next(iter(discos)) or c.rpartition("/")[2]),
+                    "artista": next(iter(de)) if c and not lista and len(de) == 1 else "", "fecha": max(x[2] for x in vs),
+                    "portada": datos[0]["miniatura"], "videos": [{k: v for k, v in x.items() if k[0] != "_"} for x in datos]})
+    out.sort(key=lambda x: -x["fecha"])
+    return out
+
+
+def _archivo_local(vid):
+    """El archivo de una canción de la Biblioteca (o nada, si el id es de otra parte)."""
+    m = re.fullmatch(r"(?:loc[:-])?([0-9a-f]{12})", vid or "")
+    if not m or not (vid[:3] == "loc" or len(vid) == 12):
+        return None
+    p = _locales["por_id"].get(m[1])
+    if not p or not p.exists():
+        _repasar_locales()
+        p = _locales["por_id"].get(m[1])
+    return p if p and p.exists() else None
+
+
+@app.get("/api/archivos")
+def api_archivos():
+    return jsonify(_repasar_locales())
+
+
+@app.get("/api/archivo/<h>")
+def api_archivo(h):
+    p = _archivo_local(h)
+    if not p:
+        return jsonify({"error": "no está"}), 404
+    r = send_file(p, mimetype=_AUDIOS[p.suffix.lower()], conditional=True, max_age=0)
+    r.headers["Accept-Ranges"] = "bytes"
+    return r
+
+
+@app.get("/api/archivo/<h>/portada")
+def api_archivo_portada(h):
+    """La carátula que trae el archivo por dentro; si no trae, la de su carpeta."""
+    p = _archivo_local(h)
+    foto = tipo = None
+    if p:
+        try:
+            from mutagen import File
+            g = (File(str(p)) or {}).tags or {}
+            pic = next((g[k] for k in g.keys() if str(k).startswith("APIC")), None)
+            if pic is not None:
+                foto, tipo = pic.data, pic.mime
+            elif g.get("covr"):
+                foto, tipo = bytes(g["covr"][0]), "image/png" if getattr(g["covr"][0], "imageformat", 13) == 14 else "image/jpeg"
+        except Exception:
+            pass
+        if not foto and (p.parent / "cover.jpg").exists() and p.parent != DOWNLOAD_DIR:
+            foto, tipo = (p.parent / "cover.jpg").read_bytes(), "image/jpeg"
+    if not foto:
+        return Response(status=404)
+    r = Response(foto, mimetype=tipo if (tipo or "").startswith("image/") else "image/jpeg")
+    r.headers["Cache-Control"] = "private, max-age=604800"
+    return r
+
+
+@app.get("/api/vinilos/buscar")
+def api_vinilos_buscar():
+    """Busca una canción en todo lo suyo: me gusta, playlists, Biblioteca e historial. Dice en qué lista está y en qué puesto."""
+    palabras = _plano(request.args.get("q")).split()
+    if not palabras:
+        return jsonify([])
+    listas = [("likes", "", perfil["likes"])] + [(l["id"], l["nombre"], l.get("videos") or []) for l in perfil["playlists"]]
+    listas += [(c["id"], c["nombre"], c["videos"]) for c in _repasar_locales()] + [("historial", "", perfil["historial"])]
+    out, vistos = [], set()
+    for lid, nombre, vs in listas:
+        for k, v in enumerate(vs):
+            if v.get("id") in vistos:
+                continue
+            x = _plano(f'{v.get("titulo") or ""} {v.get("canal") or ""}')
+            if all(w in x for w in palabras):
+                vistos.add(v.get("id"))
+                out.append({"l": lid, "nombre": nombre, "k": k, "v": ficha(v), "p": 0 if re.search(r"\b" + re.escape(palabras[0]), x) else 1})
+    out.sort(key=lambda r: r["p"])
+    return jsonify(out[:120])
+
+
+# ------------------------------------------------------------------ vinilos: la pared de discos y el tocadiscos
+# Cada playlist es un disco y sus surcos salen del espectro de cada canción. Aquí solo se lee lo que ya está
+# calculado en ondas/: nunca se manda a calcular nada, para no bajar cientos de canciones de golpe.
+_surcos = {}                     # vid -> (fecha del archivo, surco resumido, cuánto bajo lleva)
+POR_DISCO, POR_LADO = 26, 16     # hasta 26 canciones caben en un disco; las listas más largas van por lados
+
+
+def _onda_guardada(vid):
+    vid = (vid or "").replace(":", "-")               # las de la Biblioteca son "loc:…"
+    if not re.fullmatch(r"[\w-]{6,20}", vid):
+        return None
+    try:
+        return json.loads((ONDAS_DIR / f"{vid}.3b.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _surco(vid, n=48):
+    """Qué tan fuerte va la canción de principio a fin (n valores) y qué parte del tiempo lleva el bajo puesto."""
+    try:
+        fecha = (ONDAS_DIR / f"{(vid or '').replace(':', '-')}.3b.json").stat().st_mtime
+    except (OSError, ValueError, TypeError):
+        return None, None
+    ya = _surcos.get(vid)
+    if not ya or ya[0] != fecha:
+        o = _onda_guardada(vid)
+        if not o or not o.get("b"):
+            return None, None
+        largo = len(o["b"])
+        fuerza = [o["b"][i] * 1.15 + o["m"][i] * .9 + o["a"][i] * .8 for i in range(largo)]
+        orden = sorted(fuerza)
+        bajo, alto = orden[int(largo * .03)] * .85, orden[int(largo * .965)] or 1
+        fuerza = [min(1.0, max(0.0, (x - bajo) / ((alto - bajo) or 1))) for x in fuerza]
+        trozos = [fuerza[int(i * largo / n): max(int(i * largo / n) + 1, int((i + 1) * largo / n))] for i in range(n)]
+        dibujo = base64.b64encode(bytes(int(sum(t) / len(t) * 255) for t in trozos)).decode()
+        tope = sorted(o["b"])[int(largo * .95)] or 1
+        ya = _surcos[vid] = (fecha, dibujo, sum(1 for x in o["b"] if x > .45 * tope) / largo)
+    return ya[1], ya[2]
+
+
+def _disco(l):
+    vs = l["videos"]
+    n = len(vs)
+    lados = 1 if n <= POR_DISCO else -(-n // POR_LADO)
+    surcos = [_surco(v.get("id")) for v in vs[:-(-n // lados)]]
+    bajos = [b for _, b in surcos if b is not None]
+    return {"id": l["id"], "nombre": l["nombre"], "total": n, "lados": lados,
+            "dur": sum(v.get("duracion") or 0 for v in vs), "sin_dur": sum(1 for v in vs if not v.get("duracion")),
+            "c": [[v.get("duracion") or 0, s] for v, (s, _) in zip(vs, surcos)],
+            "bajo": round(sum(bajos) / len(bajos) * 100) if surcos and len(bajos) * 2 >= len(surcos) else None}
+
+
+@app.get("/api/vinilos")
+def api_vinilos():
+    discos = [_disco(l) for l in perfil["playlists"] if l["videos"]]
+    if perfil["likes"]:
+        discos.append(_disco({"id": "likes", "nombre": "likes", "videos": perfil["likes"]}))
+    return jsonify(discos)
+
+
+@app.get("/api/ondas")
+def api_ondas():
+    """Los espectros que ya existen, juntos y livianos: 3 bandas de 300 valores por canción."""
+    out = {}
+    for vid in (request.args.get("ids") or "").split(",")[:POR_DISCO]:
+        o = _onda_guardada(vid)
+        if o and o.get("b"):
+            paso = len(o["b"]) / 300
+            out[vid] = base64.b64encode(bytes(min(255, int(max(o[k][int(i * paso): max(int(i * paso) + 1, int((i + 1) * paso))]) * 255))
+                                              for k in "bma" for i in range(300))).decode()
+    return jsonify(out)
 
 
 # ------------------------------------------------------------------ Descarga Pro (para el botón WAV)
@@ -4163,7 +4767,7 @@ def api_borrar_historial():
     with lock:
         perfil["historial"] = []
         guardar()
-    cache_inicio.clear()
+    cache_inicio.clear(); ultimo_inicio.clear()
     return jsonify(ok=True)
 
 
@@ -4209,7 +4813,7 @@ def api_config():
                     perfil["config"][k] = d[k]
             guardar()
         if "cuenta" in d:
-            cache.clear(); cache_inicio.clear()
+            cache.clear(); cache_inicio.clear(); ultimo_inicio.clear()
     return jsonify(perfil["config"])
 
 
@@ -4272,6 +4876,30 @@ def api_abrir():
 SIN_CONEXION = BASE / "sin_conexion"
 SIN_CONEXION.mkdir(exist_ok=True)
 candados_off = defaultdict(threading.Lock)
+
+
+@app.get("/api/trozo")
+def api_trozo():
+    """Un pedazo corto de la canción que suena, ya descomprimido, para mover el disco con la mano en el plato."""
+    de = request.args.get("de", "")
+    try:
+        desde, largo = max(0.0, float(request.args.get("desde", 0))), min(60.0, max(1.0, float(request.args.get("largo", 40))))
+    except ValueError:
+        return jsonify({"error": "tiempo"}), 400
+    if not re.fullmatch(r"/api/(flujo|archivo|offline)/[\w:.%-]{1,120}(\?[\w=&.%-]{0,200})?", de) or ".." in de:
+        return jsonify({"error": "canción"}), 400
+    # se pide a la propia app, con la misma cuenta; el nombre de Safari hace que la entregue seguida
+    cab = "".join(f"{k}: {request.headers[k]}\r\n" for k in ("Cookie",) if request.headers.get(k))
+    orden = ["ffmpeg", "-nostdin", "-loglevel", "error", "-user_agent", "Mozilla/5.0 AppleWebKit/605 Safari/605", "-headers", cab,
+             "-ss", str(desde), "-t", str(largo), "-i", f"http://127.0.0.1:{request.environ.get('SERVER_PORT', '5055')}{de}",
+             "-vn", "-ac", "2", "-ar", "44100", "-f", "s16le", "-"]
+    try:
+        r = subprocess.run(orden, capture_output=True, timeout=25)
+    except Exception:
+        return jsonify({"error": "tardó mucho"}), 502
+    if len(r.stdout) < 4000:
+        return jsonify({"error": "sin audio"}), 502
+    return Response(r.stdout[:len(r.stdout) // 4 * 4], mimetype="application/octet-stream", headers={"X-Hz": "44100", "Cache-Control": "no-store"})
 
 
 @app.get("/api/offline/<vid>")
@@ -4831,6 +5459,430 @@ def api_pelicula(ident):
                     "licencia": meta.get("licenseurl") or "", "pagina": f"https://archive.org/details/{ident}"})
 
 
+# ------------------------------------------------------------------ add-ons de películas y series
+# Formato abierto de Stremio: un enlace a manifest.json que dice qué catálogos, fichas y fuentes ofrece.
+# Aquí solo se reproducen enlaces directos (http) y de YouTube; los torrents no se abren.
+ADDONS_SUGERIDOS = [
+    {"nombre": "Cinemeta", "url": "https://v3-cinemeta.strem.io/manifest.json",
+     "desc": "Solo información: fichas, portadas y tráilers de películas y series. No trae enlaces para verlas."},
+    {"nombre": "Public Domain Movies", "url": "https://caching.stremio.net/publicdomainmovies.now.sh/manifest.json",
+     "desc": "Clásicos de dominio público. Se ven aquí desde el Internet Archive."},
+    {"nombre": "OpenSubtitles v3", "url": "https://opensubtitles-v3.strem.io/manifest.json",
+     "desc": "Subtítulos en español y muchos idiomas más. Es el que trae Stremio."},
+    {"nombre": "RosettaSubs", "url": "https://rosettasubs.mwatney.com/manifest.json",
+     "desc": "Más subtítulos en español, inglés y francés."},
+]
+
+
+def _http(u):
+    return u if isinstance(u, str) and u.startswith(("http://", "https://")) else ""
+
+
+def _texto(x):
+    return html_mod.unescape(x).strip() if isinstance(x, str) else ""
+
+
+def _dicts(x):
+    return [e for e in x if isinstance(e, dict)] if isinstance(x, list) else []
+
+
+def _addon_json(url, timeout=12):
+    req = urllib.request.Request(url, headers={"User-Agent": NAV_UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        cuerpo = r.read(8_000_001)
+    if len(cuerpo) > 8_000_000:
+        raise ValueError("respuesta demasiado grande")
+    d = json.loads(cuerpo.decode("utf-8", "ignore"))
+    if not isinstance(d, dict):
+        raise ValueError("respuesta inválida")
+    return d
+
+
+def addons_guardados():
+    return perfil.get("addons") or []
+
+
+def addons_con_base():
+    """Los tuyos y, si agregaste alguno, el catálogo de Stremio de fábrica: muchos solo dan enlaces y no traen buscador."""
+    lista = addons_guardados()
+    u = ADDONS_SUGERIDOS[0]["url"]
+    if not lista or any(a["url"] == u for a in lista):
+        return lista
+    try:
+        return lista + [{"id": "base", "url": u, "manifest": con_cache(("adbase",), lambda: _addon_json(u), ttl=24 * 3600)}]
+    except Exception:
+        return lista
+
+
+def _addon_url(a, recurso, tipo, ident, extra=None):
+    base, _, consulta = a["url"].partition("?")
+    base = base[:-len("/manifest.json")]
+    u = "/".join([base, recurso, urllib.parse.quote(tipo, safe=""), urllib.parse.quote(ident, safe=":")])
+    if extra:
+        u += "/" + "&".join(f"{k}={urllib.parse.quote(str(v), safe='')}" for k, v in extra.items())
+    return u + ".json" + ("?" + consulta if consulta else "")
+
+
+def _addon_ofrece(a, recurso, tipo, ident):
+    m = a["manifest"]
+    for r in m.get("resources") or []:
+        d = r if isinstance(r, dict) else {"name": r}
+        if d.get("name") != recurso:
+            continue
+        tipos, prefijos = d.get("types") or m.get("types") or [], d.get("idPrefixes") or m.get("idPrefixes") or []
+        if tipo in tipos and (not prefijos or any(ident.startswith(str(p)) for p in prefijos)):
+            return True
+    return False
+
+
+def _addon_extras(c):
+    """Lo que acepta un catálogo: {"search": obligatorio?, "skip": ...} (formato nuevo y viejo)."""
+    ex = {e.get("name"): bool(e.get("isRequired")) for e in _dicts(c.get("extra"))}
+    for n in c.get("extraSupported") or []:
+        ex.setdefault(n, False)
+    for n in c.get("extraRequired") or []:
+        ex[n] = True
+    return ex
+
+
+def _addon_catalogos(a):
+    return [(c, _addon_extras(c)) for c in _dicts(a["manifest"].get("catalogs"))
+            if isinstance(c.get("type"), str) and c.get("id")]
+
+
+def _addon_abrir(c, ex):
+    """Lo que hay que mandar para ver un catálogo sin escribir nada. Si pide género, el primero. None: solo sirve buscando."""
+    extra = {}
+    for n, obligatorio in ex.items():
+        if obligatorio:
+            ops = next((e.get("options") for e in _dicts(c.get("extra")) if e.get("name") == n), None) or \
+                  (c.get("genres") if n == "genre" else None)
+            if n in ("search", "skip") or not isinstance(ops, list) or not ops:
+                return None
+            extra[n] = ops[0]
+    return extra
+
+
+def _addon_metas(a, tipo, cat, extra=None):
+    def leer():
+        out = []
+        for m in _dicts(_addon_json(_addon_url(a, "catalog", tipo, cat, extra)).get("metas")):
+            if not m.get("id") or not m.get("name"):
+                continue
+            out.append({"id": str(m["id"]), "tipo": m["type"] if isinstance(m.get("type"), str) and m["type"] else tipo,
+                        "titulo": _texto(m["name"]), "anio": str(m.get("releaseInfo") or m.get("year") or "")[:9],
+                        "miniatura": _http(m.get("poster")), "addon": a["manifest"].get("name")})
+        return out
+    return con_cache(("adc", a["url"], tipo, cat, json.dumps(extra or {}, sort_keys=True)), leer, ttl=3 * 3600)
+
+
+def _en_paralelo(fn, cosas):
+    def seguro(x):
+        try:
+            return fn(x)
+        except Exception as e:
+            print(f"  [YOTENGO] add-on: {repr(e)[:160]}", flush=True)
+            return None
+    if not cosas:
+        return []
+    with ThreadPoolExecutor(max_workers=min(8, len(cosas))) as ex:
+        return list(ex.map(seguro, cosas))
+
+
+def _da(a, recurso):
+    return any((r.get("name") if isinstance(r, dict) else r) == recurso for r in a["manifest"].get("resources") or [])
+
+
+def _addons_lista():
+    puestos = {a["url"] for a in addons_guardados()}
+    return {"addons": [{"id": a["id"], "nombre": a["manifest"].get("name"), "desc": _texto(a["manifest"].get("description"))[:300],
+                        "logo": _http(a["manifest"].get("logo")), "version": str(a["manifest"].get("version") or ""),
+                        "sitio": urllib.parse.urlparse(a["url"]).hostname,
+                        "catalogos": bool(_addon_catalogos(a)),
+                        "busca": any("search" in ex for _, ex in _addon_catalogos(a)),
+                        "fuentes": _da(a, "stream"), "subs": _da(a, "subtitles")} for a in addons_guardados()],
+            "sugeridos": [s for s in ADDONS_SUGERIDOS if s["url"] not in puestos]}
+
+
+@app.get("/api/addons")
+def api_addons():
+    return jsonify(_addons_lista())
+
+
+@app.post("/api/addons/<accion>")
+def api_addons_editar(accion):
+    d = request.get_json(force=True) or {}
+    if accion == "agregar":
+        u = re.sub(r"^stremio://", "https://", str(d.get("url") or "").strip(), flags=re.I)
+        if u and "://" not in u:
+            u = "https://" + u
+        u = u.split("#")[0]
+        base, _, consulta = u.partition("?")
+        if not base.endswith("/manifest.json"):
+            base = re.sub(r"/configure/?$", "", base).rstrip("/") + "/manifest.json"
+        u = base + ("?" + consulta if consulta else "")
+        if not _http(u):
+            return jsonify({"error": "enlace"}), 400
+        try:
+            m = _addon_json(u)
+        except Exception:
+            return jsonify({"error": "no_responde"}), 502
+        if not m.get("id") or not m.get("name") or not isinstance(m.get("resources") or [], list):
+            return jsonify({"error": "no_es"}), 400
+        if (m.get("behaviorHints") or {}).get("configurationRequired"):
+            return jsonify({"error": "configurar", "pagina": base[:-len("manifest.json")] + "configure"}), 400
+        m = {k: m[k] for k in ("id", "name", "version", "description", "logo", "resources", "types", "idPrefixes", "catalogs") if k in m}
+        m["name"] = _texto(m["name"])[:60] or "Add-on"
+        with lock:
+            lista = [a for a in addons_guardados() if a["url"] != u]
+            perfil["addons"] = lista + [{"id": uuid.uuid4().hex[:8], "url": u, "manifest": m}]
+            guardar()
+        return jsonify(ok=True, nombre=m["name"], **_addons_lista())
+    if accion == "quitar":
+        with lock:
+            perfil["addons"] = [a for a in addons_guardados() if a["id"] != d.get("id")]
+            guardar()
+        return jsonify(ok=True, **_addons_lista())
+    return jsonify({"error": "accion"}), 404
+
+
+@app.get("/api/addons/filas")
+def api_addons_filas():
+    """Los catálogos de cada add-on que se pueden mostrar sin escribir nada."""
+    pares = []
+    for a in addons_guardados():                        # de cada add-on unos cuantos, para que salgan todos
+        suyos = [(a, c, ex) for c, ex in _addon_catalogos(a)]
+        pares += [(a, c, e) for a, c, e in ((a, c, _addon_abrir(c, ex)) for a, c, ex in suyos) if e is not None][:6]
+    pares = pares[:40]
+    res = _en_paralelo(lambda p: _addon_metas(p[0], p[1]["type"], p[1]["id"], p[2] or None), pares)
+    return jsonify([{"addon": a["id"], "nombre": a["manifest"]["name"], "tipo": c["type"], "cat": c["id"],
+                     "titulo": _texto(c.get("name")), "da": _da(a, "stream"), "videos": v[:24]} for (a, c, _), v in zip(pares, res) if v])
+
+
+@app.get("/api/addons/catalogo")
+def api_addons_catalogo():
+    a = next((x for x in addons_guardados() if x["id"] == request.args.get("a")), None)
+    tipo, cat, salto = request.args.get("tipo") or "", request.args.get("cat") or "", request.args.get("salto", 0, type=int)
+    par = next(((c, ex) for c, ex in _addon_catalogos(a) if c["type"] == tipo and c["id"] == cat), None) if a else None
+    if not par:
+        return jsonify({"error": "catalogo"}), 404
+    sigue = "skip" in par[1]
+    if salto and not sigue:
+        return jsonify({"videos": [], "sigue": False})
+    try:
+        v = _addon_metas(a, tipo, cat, {**(_addon_abrir(*par) or {}), **({"skip": salto} if salto else {})} or None)
+    except Exception as e:
+        return jsonify({"error": str(e)[:200]}), 502
+    return jsonify({"nombre": a["manifest"]["name"], "titulo": _texto(par[0].get("name")), "videos": v, "sigue": sigue and bool(v)})
+
+
+@app.get("/api/addons/buscar")
+def api_addons_buscar():
+    q = (request.args.get("q") or "").strip()[:120]
+    if not q:
+        return jsonify([])
+    palabras = _norm_titulo(q).split()
+
+    def en_catalogo(p):
+        a, c, ex = p
+        if "search" in ex:
+            falta = _addon_abrir(c, {n: ob for n, ob in ex.items() if n != "search"})
+            return None if falta is None else _addon_metas(a, c["type"], c["id"], {**falta, "search": q})
+        abrir_ = _addon_abrir(c, ex)                     # no trae buscador: se busca dentro de su lista
+        if abrir_ is None or not palabras:
+            return None
+        return [v for v in _addon_metas(a, c["type"], c["id"], abrir_ or None)
+                if all(w in _norm_titulo(v["titulo"]) for w in palabras)]
+    # primero lo de tus complementos y al final el catálogo de fábrica
+    res = _en_paralelo(en_catalogo, [(a, c, ex) for a in addons_con_base() for c, ex in _addon_catalogos(a)][:80])
+    out, vistos = [], set()
+    for v in (v for lista in res for v in lista or []):
+        if (v["tipo"], v["id"]) not in vistos:          # la misma película en dos add-ons sale una vez
+            vistos.add((v["tipo"], v["id"]))
+            out.append(dict(v))
+    # ¿Cuáles se pueden ver de verdad aquí? Se pregunta por cada una antes de mostrarlas.
+    try:
+        n = _norm_titulo(q)
+        gratis = con_cache(("adiaq", n), lambda: archive_buscar(f"title:({n}) AND {_CINE_IA}", 150), ttl=12 * 3600) if n else []
+    except Exception:
+        gratis = []
+
+    def revisar(v):
+        if v["tipo"] == "movie" and (_archive_gratis(v["titulo"], v["anio"][:4], gratis)
+                                     or (_es_libre(v["id"]) and _archive_libre(v["titulo"], v["anio"][:4]))):
+            return "si"
+        if v["tipo"] not in ("movie", "tv"):            # con episodios: las fuentes se ven al abrirla
+            return "quiza" if v["tipo"] != "series" or any(_addon_ofrece(a, "stream", "series", v["id"]) for a in addons_guardados()) else "no"
+        for a in addons_guardados():
+            if _addon_ofrece(a, "stream", v["tipo"], v["id"]):
+                try:
+                    if any(_http(s.get("url")) or s.get("ytId") for s in _streams_de(a, v["tipo"], v["id"], 8)):
+                        return "si"
+                except Exception:
+                    pass
+        return "no"
+    for v, r in zip(out[:40], _en_paralelo(revisar, out[:40])):
+        v["ver"] = r or "no"
+    return jsonify(out)
+
+
+def _streams_de(a, tipo, ident, espera=20):
+    return con_cache(("ads", a["url"], tipo, ident),
+                     lambda: _dicts(_addon_json(_addon_url(a, "stream", tipo, ident), espera).get("streams")), ttl=600)
+
+
+@app.get("/api/addons/ficha")
+def api_addons_ficha():
+    tipo, ident = request.args.get("tipo") or "", request.args.get("id") or ""
+    if not tipo or not ident:
+        return jsonify({"error": "id"}), 400
+
+    def leer(a):
+        return con_cache(("adm", a["url"], tipo, ident),
+                         lambda: _addon_json(_addon_url(a, "meta", tipo, ident)).get("meta"), ttl=12 * 3600)
+    m = next((x for x in _en_paralelo(leer, [a for a in addons_con_base() if _addon_ofrece(a, "meta", tipo, ident)])
+              if isinstance(x, dict) and x.get("name")), None)
+    if not m:                                           # sin add-on de fichas: basta con lo que trajo el catálogo
+        for clave, (_, metas) in list(cache.items()):
+            if isinstance(clave, tuple) and clave[0] == "adc":
+                x = next((v for v in metas if v["id"] == ident and v["tipo"] == tipo), None)
+                if x:
+                    m = {"name": x["titulo"], "releaseInfo": x["anio"], "poster": x["miniatura"]}
+                    break
+    if not m:
+        return jsonify({"error": "ficha"}), 404
+    eps = []
+    for v in _dicts(m.get("videos")) if tipo != "movie" else []:
+        if v.get("id"):
+            eps.append({"id": str(v["id"]), "t": v.get("season") if isinstance(v.get("season"), int) else 1,
+                        "e": v.get("episode") or v.get("number"), "titulo": _texto(v.get("name") or v.get("title"))})
+    eps.sort(key=lambda e: (e["t"] == 0, e["t"], e["e"] if isinstance(e["e"], int) else 9999))
+    trailer = next((x.get("ytId") or x.get("source") for x in _dicts(m.get("trailerStreams")) + _dicts(m.get("trailers"))
+                    if re.fullmatch(r"[\w-]{11}", str(x.get("ytId") or x.get("source") or ""))), None)
+    generos = m.get("genres") or m.get("genre") or []
+    reparto = m.get("cast") or []
+    return jsonify({"titulo": _texto(m["name"]), "anio": str(m.get("releaseInfo") or m.get("year") or "")[:9],
+                    "miniatura": _http(m.get("poster")), "descripcion": _texto(m.get("description"))[:3000],
+                    "duracion": _texto(m.get("runtime")), "nota": str(m.get("imdbRating") or "")[:4], "trailer": trailer,
+                    "generos": [_texto(g) for g in generos[:5]] if isinstance(generos, list) else [],
+                    "reparto": [_texto(g) for g in reparto[:6]] if isinstance(reparto, list) else [], "episodios": eps[:3000],
+                    "directo": str((m.get("behaviorHints") or {}).get("defaultVideoId") or ident)
+                    if isinstance(m.get("behaviorHints") or {}, dict) else ident})
+
+
+def _streams_en_ficha(ident):
+    """Algunos add-ons traen el enlace dentro de la propia ficha, no aparte."""
+    for clave, (_, m) in list(cache.items()):
+        if isinstance(clave, tuple) and clave[0] == "adm" and isinstance(m, dict):
+            for v in _dicts(m.get("videos")):
+                if str(v.get("id")) == ident and v.get("streams"):
+                    return next((a for a in addons_guardados() if a["url"] == clave[1]), None), _dicts(v["streams"])
+    return None, []
+
+
+@app.get("/api/addons/subs")
+def api_addons_subs():
+    """Subtítulos que dan los add-ons. El idioma va al final del enlace (#/spa.srt) para que la página sepa cuál es."""
+    tipo, ident = request.args.get("tipo") or "", request.args.get("id") or ""
+    if not tipo or not ident:
+        return jsonify([])
+    lista = [a for a in addons_guardados() if _addon_ofrece(a, "subtitles", tipo, ident)]
+    res = _en_paralelo(lambda a: con_cache(("adsub", a["url"], tipo, ident),
+                       lambda: _dicts(_addon_json(_addon_url(a, "subtitles", tipo, ident), 8).get("subtitles")), ttl=3600), lista)
+    out = [(re.sub(r"[^a-z-]", "", str(s.get("lang") or "").lower())[:12], s["url"].split("#")[0])
+           for ss in res for s in ss or [] if _http(s.get("url"))]
+    out.sort(key=lambda x: not x[0].startswith("en"))
+    return jsonify([f"{u}#/{l or 'x'}.srt" for l, u in out[:200]])
+
+
+_CINE_IA = "collection:(feature_films OR silent_films)"
+
+
+def _norm_titulo(s):
+    s = "".join(c for c in unicodedata.normalize("NFD", s.lower()) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _es_libre(ident):
+    """¿Está en el catálogo de dominio público? Entonces se busca en todo el Internet Archive, no solo en su colección de cine."""
+    a = next((a for a in addons_guardados() if a["url"] == ADDONS_SUGERIDOS[1]["url"]), None)
+    try:
+        return bool(a) and any(v["id"] == ident for c, ex in _addon_catalogos(a)
+                               for v in _addon_metas(a, c["type"], c["id"], _addon_abrir(c, ex) or None))
+    except Exception:
+        return False
+
+
+def _archive_libre(titulo, anio):
+    n = _norm_titulo(titulo)
+    if not n or not re.fullmatch(r"\d{4}", anio):
+        return []
+    out = []
+    for v in con_cache(("adial", n, anio), lambda: archive_buscar(f'title:("{n}") AND (title:({anio}) OR year:({anio}))', 40), ttl=12 * 3600):
+        suyo = _norm_titulo(v["titulo"])
+        if suyo.startswith(n) and not re.search(r"\b(trailer|clip|review|resena|podcast|commentary|part|parte|scene|soundtrack|remake|reaction)\b", suyo[len(n):]):
+            out.append({"addon": "Internet Archive", "nombre": v["titulo"], "detalle": "", "video": v["id"]})
+    return out[:4]
+
+
+def _archive_gratis(titulo, anio, videos=None):
+    """La misma película en el Internet Archive: mismo título y mismo año (con uno de diferencia)."""
+    norm, n = _norm_titulo, _norm_titulo(titulo)
+    if not n or not re.fullmatch(r"\d{4}", anio):
+        return []
+    out = []
+    if videos is None:
+        videos = con_cache(("adia", n, anio), lambda: archive_buscar(f'title:("{n}") AND {_CINE_IA}', 30), ttl=12 * 3600)
+    for v in videos:
+        enano = re.search(r"\b(18|19|20)\d\d\b", v["titulo"])
+        suyo = v["anio"] or (enano.group(0) if enano else "")
+        limpio = norm(re.sub(r"[(\[].*?[)\]]|\b(18|19|20)\d\d\b", " ", v["titulo"]))
+        if limpio == n and suyo.isdigit() and abs(int(suyo) - int(anio)) <= 1:
+            out.append({"addon": "Internet Archive", "nombre": v["titulo"], "detalle": "", "video": v["id"]})
+    return out[:4]
+
+
+@app.get("/api/addons/fuentes")
+def api_addons_fuentes():
+    """Dónde ver la película o el episodio. Los torrents solo se cuentan: aquí no se reproducen."""
+    tipo, ident = request.args.get("tipo") or "", request.args.get("id") or ""
+    if not tipo or not ident:
+        return jsonify({"error": "id"}), 400
+    lista = [a for a in addons_guardados() if _addon_ofrece(a, "stream", tipo, ident)]
+    res = _en_paralelo(lambda a: _streams_de(a, tipo, ident), lista)
+    fuentes, torrents, caidos = [], 0, []
+    duena, dentro = _streams_en_ficha(ident)
+    if duena and dentro:
+        lista, res = lista + [duena], list(res) + [dentro]
+    if tipo == "movie":
+        fuentes += (_en_paralelo(lambda x: _archive_gratis(*x),
+                                 [(request.args.get("titulo") or "", (request.args.get("anio") or "")[:4])])[0] or [])
+        if not fuentes and _es_libre(ident):
+            fuentes += _en_paralelo(lambda x: _archive_libre(*x),
+                                    [(request.args.get("titulo") or "", (request.args.get("anio") or "")[:4])])[0] or []
+    for a, ss in zip(lista, res):
+        if ss is None:
+            caidos.append(a["manifest"]["name"])
+        for s in ss or []:
+            f = {"addon": a["manifest"]["name"], "nombre": _texto(s.get("name")),
+                 "detalle": _texto(s.get("description") or s.get("title"))[:300]}
+            if _http(s.get("url")):
+                f["video"] = id_web(s["url"])
+                pistas = s.get("behaviorHints") if isinstance(s.get("behaviorHints"), dict) else {}
+                f["dudosa"] = bool(pistas.get("notWebReady"))
+            elif re.fullmatch(r"[\w-]{11}", str(s.get("ytId") or "")):
+                f["video"] = s["ytId"]
+            elif (dentro_ := re.match(r"stremio:///detail/([^/]+)/([^/?#]+)", str(s.get("externalUrl") or ""))):
+                f["ficha"] = urllib.parse.unquote(dentro_.group(1)) + ":" + urllib.parse.unquote(dentro_.group(2))
+            elif _http(s.get("externalUrl")):
+                f["fuera"] = s["externalUrl"]
+            else:
+                torrents += bool(s.get("infoHash"))
+                continue
+            fuentes.append(f)
+    return jsonify({"fuentes": fuentes[:80], "torrents": torrents, "caidos": caidos, "con_fuentes": len(lista)})
+
+
 # ------------------------------------------------------------------ deportes (resúmenes oficiales + enlaces a lo en vivo)
 DEPORTES_BASE = [
     {"id": "f1", "nombre": "Fórmula 1", "canal": "https://www.youtube.com/@Formula1", "busqueda": "",
@@ -5367,6 +6419,125 @@ def _servir_tv():
         print(f"  [YOTENGO] no pude abrir el puerto {TV_PUERTO} para el TV: {e}", flush=True)
 
 
+# ------------------------------------------------------------------ CELULAR POR EL WI-FI DE LA CASA
+# Puerto aparte que sirve la misma app a los celulares del mismo Wi-Fi. Está APAGADO hasta que se activa desde
+# la Mac (En tu celular), y solo entra quien trae la clave del código QR (queda guardada como cookie).
+WIFI_PUERTO = 5057
+WIFI_FILE = BASE / "wifi.json"
+_wifi = {"clave": None, "sirviendo": False, "error": None}
+_wifi_candado = threading.Lock()
+_WIFI_SUENA = ("/api/fuentes/", "/api/archivo/", "/api/flujo/", "/api/hls/", "/api/vivo/", "/api/web/", "/api/offline/", "/api/album/")
+_despierta = {"t": 0.0, "proc": None}
+
+
+def _wifi_cargar():
+    try:
+        _wifi["clave"] = json.loads(WIFI_FILE.read_text("utf-8")).get("clave") or None
+    except Exception:
+        _wifi["clave"] = None
+    return _wifi["clave"]
+
+
+def _mantener_despierta():
+    """Mientras el celular pone música, la Mac no se duerme sola (20 min desde la última canción)."""
+    if sys.platform != "darwin" or time.time() - _despierta["t"] < 120:
+        return
+    _despierta["t"] = time.time()
+    viejo = _despierta["proc"]
+    try:
+        _despierta["proc"] = subprocess.Popen(["caffeinate", "-i", "-t", "1200"])
+        if viejo:
+            viejo.terminate()
+            viejo.wait(timeout=2)
+    except Exception:
+        pass
+
+
+_WIFI_NO = """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>YOTENGO</title><body style="font:18px/1.5 system-ui;padding:40px 24px;background:#f3efe6;color:#222">
+<h1 style="color:#c2410c">YOTENGO</h1><p>Para entrar, escanea el código QR que sale en tu computadora:
+YOTENGO › En tu celular.</p></body></html>"""
+
+
+def _wifi_app(environ, start_response):
+    from werkzeug.wrappers import Request
+    req, ruta, clave = Request(environ), environ.get("PATH_INFO") or "/", _wifi["clave"]
+
+    def vale(x):
+        return bool(clave) and secrets.compare_digest((x or "").encode(), clave.encode())
+    if ruta.startswith("/c/") and req.method in ("GET", "HEAD"):
+        partes = ruta.split("/")
+        if vale(partes[2]):
+            base = f"/c/{clave}"
+            if partes[3:] == ["manifest.json"]:
+                # El ícono de la pantalla de inicio no comparte cookies con el navegador: abre con la clave puesta
+                m = json.loads((BASE / "static" / "manifest.json").read_text("utf-8"))
+                m["start_url"] = base
+                r = Response(json.dumps(m, ensure_ascii=False), mimetype="application/manifest+json")
+            else:
+                pagina = (BASE / "static" / "index.html").read_text("utf-8")
+                r = Response(pagina.replace('href="/manifest.json"', f'href="{base}/manifest.json"', 1), mimetype="text/html")
+                r.set_cookie("yt_wifi", clave, max_age=10 * 365 * 24 * 3600, httponly=True, samesite="Lax")
+            r.headers["Cache-Control"] = "no-store"
+            r.headers["Referrer-Policy"] = "no-referrer"
+            return r(environ, start_response)
+    elif vale(req.cookies.get("yt_wifi")):
+        if ruta.startswith(_WIFI_SUENA):
+            _mantener_despierta()
+        return app.wsgi_app(environ, start_response)
+    elif re.fullmatch(r"/icono-\d+\.png", ruta):
+        return app.wsgi_app(environ, start_response)
+    return Response(_WIFI_NO, status=403, mimetype="text/html")(environ, start_response)
+
+
+def _servir_wifi():
+    from werkzeug.serving import make_server
+    with _wifi_candado:
+        if _wifi["sirviendo"] or not _wifi["clave"]:
+            return
+        try:
+            servidor = make_server("0.0.0.0", WIFI_PUERTO, _wifi_app, threaded=True)
+        except (Exception, SystemExit) as e:
+            _wifi["error"] = str(e)[:200]
+            print(f"  [YOTENGO] no pude abrir el puerto {WIFI_PUERTO} para el celular: {e}", flush=True)
+            return
+        _wifi.update(sirviendo=True, error=None)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+
+
+def _nombre_casa():
+    """Nombre fijo de la Mac en el Wi-Fi (algo.local): no cambia aunque el router le dé otra dirección."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        n = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=5).stdout.strip()
+        return n + ".local" if n else None
+    except Exception:
+        return None
+
+
+@app.post("/api/movil/wifi")
+def api_movil_wifi():
+    """Activa la entrada por Wi-Fi y da los códigos QR. {"nueva": true} cambia la clave y saca a todos."""
+    if request.remote_addr not in ("127.0.0.1", "::1") or (request.host or "").split(":")[0] not in ("127.0.0.1", "localhost"):
+        return jsonify(error="solo desde la Mac"), 403
+    d = request.get_json(force=True) or {}
+    if d.get("nueva") or not (_wifi["clave"] or _wifi_cargar()):
+        clave = secrets.token_urlsafe(12)
+        fd = os.open(WIFI_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"clave": clave}, f)
+        _wifi["clave"] = clave
+    _servir_wifi()
+    ip, nombre = _ip_casa(), _nombre_casa()
+    if not _wifi["sirviendo"] or not ip:
+        return jsonify({"estado": "error", "aviso": _wifi["error"] or "sin red"})
+    por_ip = f"http://{ip}:{WIFI_PUERTO}/c/{_wifi['clave']}"
+    url = f"http://{nombre}:{WIFI_PUERTO}/c/{_wifi['clave']}" if nombre else por_ip
+    return jsonify({"estado": "listo", "url": url, "qr": qr_svg(url),
+                    "url2": por_ip if nombre else None, "qr2": qr_svg(por_ip) if nombre else None})
+
+
 if __name__ == "__main__":
     # El servidor se reinicia solo cuando se actualizan sus archivos (no hace falta cerrarlo a mano)
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
@@ -5377,6 +6548,8 @@ if __name__ == "__main__":
         threading.Thread(target=_seguir_auditoria, daemon=True).start()
         threading.Thread(target=_seguir_discos, daemon=True).start()
         threading.Thread(target=_servir_tv, daemon=True).start()
+        if _wifi_cargar():
+            _servir_wifi()
     # Al reiniciarse por un cambio, sale de golpe: si hay trabajos largos corriendo (revisión de discos,
     # espectros), un cierre normal se queda esperándolos y el servidor deja de contestar.
     import werkzeug._reloader as _recarga
