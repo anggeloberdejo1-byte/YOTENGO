@@ -3760,7 +3760,7 @@ document.addEventListener('click',e=>{
   if(el=x.closest('[data-seguircab]')){seguir(el.dataset.seguircab,el.dataset.url||null);return;}
   if(el=x.closest('[data-canal]')){cajon(false);canal(el.dataset.canal);return;}
   if(el=x.closest('[data-barra]')){const k=el.dataset.barra,s=$('#side'),y=s.scrollTop;barraAbierta[k]=!barraAbierta[k];lateral();s.scrollTop=y;const b=s.querySelector(`[data-barra="${k}"]`);b?.focus({preventScroll:true});if(!barraAbierta[k])b?.scrollIntoView({block:'nearest'});return;}
-  if(el=x.closest('[data-v]')){e.preventDefault();cajon(false);ir(el.dataset.v);return;}
+  if(el=x.closest('[data-v]')){e.preventDefault();cajon(false);ir(el.dataset.v);if(el.dataset.v==='inicio')scrollTo(0,0);return;}   // la casita siempre vuelve al saludo
   if(x.closest('#borrarHist')){api('/api/historial/borrar',{}).then(()=>mio('historial'));return;}
   if(x.closest('#cuenta')||x.closest('#conectar2')){toggleCuenta();return;}
 });
@@ -3948,7 +3948,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24.20-marca';
+const VERSION='2026.12.24.21-limpio';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;
