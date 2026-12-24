@@ -618,21 +618,26 @@ class Plato {
     const d = this.d, c = this.c, m = this.m, e = this.e; if (!d || !c || !m) return; const q = cola.items, a = q[cola.i - 1], s = q[cola.i + 1], ta = a && tema(a).t, ts = s && tema(s).t;
     e.video.hidden = /^loc:/.test(c.id); e.nom.textContent = d.nombre; e.cuan.textContent = (d.lado ? ladoTx(d.lado) + ' · ' : '') + textoCanciones(d.cs.length) + ' · ' + largo(d.total);
     encaja(e.tit, c.t, m.w, m.bajo ? innerHeight * .3 : m.ancho ? Math.min(innerHeight * .36, 372) : m.pie < 290 ? 48 : m.pie - 204, m.bajo ? 90 : m.ancho ? 190 : 62, m.bajo ? 3 : m.ancho ? 4 : 2);
-    this.pintaArtista(c); if (c.a && c.v) { const x = document.createElement('small'); x.textContent = c.v; e.art.append(x); }
+    this.pintaTitulo(c); this.pintaArtista(c); if (c.a && c.v) { const x = document.createElement('small'); x.textContent = c.v; e.art.append(x); }
     e.prev.hidden = !a; e.prev.firstElementChild.textContent = ta || '·'; e.sig.hidden = !s; e.sig.firstElementChild.textContent = ts || '·'; e.luego.style.visibility = s ? '' : 'hidden'; e.luego.firstElementChild.textContent = ts || '';
     e.prev.setAttribute('aria-label', t('anteriorT') + ': ' + (ta || '')); e.sig.setAttribute('aria-label', t('siguienteT') + ': ' + (ts || '')); this.gusta(); this.s0 = -1; this.lanzaOnda(); this.sucio = true; this.lis.alCambiar();
   }
   /* el nombre del artista lleva a su página, con sus discos. Si el canal es suyo, directo a su canal */
-  artista(c) { const v = this.d.vs[this.i]; if (!c.a || !v || sinCanal(v)) return null; return llano(c.a) === llano(v.canal) ? [v.canal, v.canal_url || null, v.id] : [c.a, null, null]; }
+  artista(c) { const v = this.d.vs[this.i]; if (!c.a || !v) return null; if (sinCanal(v)) return llano(c.a) === llano(v.canal) ? null : [c.a, null, null]; return llano(c.a) === llano(v.canal) ? [v.canal, v.canal_url || null, v.id] : [c.a, null, null]; }
   /* si lo subió otro (una radio, un fan), se mira cuál de los dos nombres del título es el que tiene discos; si ninguno, el canal */
   async quien(c, v, q) {
     if (q[2]) return q; const discos = n => api('/api/albumes?q=' + encodeURIComponent(nombreLimpio(n))).then(d => Array.isArray(d) ? Math.max(0, ...d.filter(a => a.del_artista).map(a => parecido(a.artista, n))) : 0).catch(() => 0), otro = c.t.split(/ [-–—] /)[0], [a, b] = await Promise.all([discos(c.a), discos(otro)]);
-    return Math.max(a, b) > .6 ? [b > a ? otro : c.a, null, null] : [v.canal, v.canal_url || null, v.id];
+    return Math.max(a, b) > .6 ? [b > a ? otro : c.a, null, null] : sinCanal(v) ? q : [v.canal, v.canal_url || null, v.id];
+  }
+  /* el nombre de la canción la busca, junto con su artista */
+  pintaTitulo(c) {
+    const b = document.createElement('button'), q = [c.a, c.t].filter(Boolean).join(' '); b.type = 'button'; b.className = 'td-ira'; b.textContent = c.t; b.title = ({ en: 'Search', pt: 'Buscar' }[document.documentElement.lang.slice(0, 2)] || 'Buscar') + ': ' + q;
+    b.onclick = ev => { ev.stopPropagation(); if (this.abierto) this.cierra(() => buscar(q)); }; this.e.tit.replaceChildren(b);
   }
   pintaArtista(c) {
     const p = this.e.art, q = this.artista(c), v = this.d.vs[this.i]; if (!q) { p.textContent = c.a || c.v; return; } const a = document.createElement('a'); a.className = 'td-ira'; a.href = enlaceCanal(...q); a.textContent = c.a; a.title = t('irCanal'); a.draggable = false;
-    let pr = null; const busca = () => pr ||= this.quien(c, v, q).then(r => { a.href = enlaceCanal(...r); return r; }); a.onpointerenter = a.onfocus = busca;
-    a.onclick = async ev => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return; ev.preventDefault(); ev.stopPropagation(); const r = await Promise.race([busca(), new Promise(s => setTimeout(s, 3000, q))]); if (this.abierto) this.cierra(() => canal(...r)); }; p.replaceChildren(a);
+    let pr = null; const busca = () => pr ||= this.quien(c, v, q).then(r => { a.href = enlaceCanal(...r); return r; }); a.onpointerenter = a.onfocus = busca; clearTimeout(this.tArt); this.tArt = setTimeout(() => { if (this.abierto && a.isConnected) busca(); }, 900);
+    a.onclick = async ev => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return; ev.preventDefault(); ev.stopPropagation(); const r = await Promise.race([busca(), new Promise(s => setTimeout(s, 500, q))]); if (this.abierto) this.cierra(() => canal(...r)); }; p.replaceChildren(a);
   }
   pintaCrudo() { this.e.crudo.setAttribute('aria-pressed', this.son.en); }
   gusta() { if (!enModal) return; const g = st.likes.has(enModal.id), b = this.e.gusta; if (this.g0 === g + enModal.id) return; this.g0 = g + enModal.id; b.innerHTML = corazon(g, 22); b.setAttribute('aria-pressed', g); b.title = t(g ? 'teGusta' : 'meGusta'); b.setAttribute('aria-label', t('meGusta')); }

@@ -1,6 +1,6 @@
 /* YOTENGO — trabajador de la app: la deja abrir sin internet y sirve las canciones guardadas en el celular */
-const SHELL = 'yotengo-shell-v98';
-const DATOS = 'yotengo-datos-v88';
+const SHELL = 'yotengo-shell-v99';
+const DATOS = 'yotengo-datos-v89';
 const AUDIO = 'yotengo-audio';            // las canciones descargadas; no se borra al actualizar la app
 const BASICOS = ['/', '/manifest.json', '/icono-180.png', '/icono-192.png', '/icono-512.png',
   ...['vinilos.js', 'vinilos.css', 'brazo.webp', 'sombra.webp', 'boton.webp', 'chico.webp', 'lampara.webp', 'carton.webp'].map(x => '/vinilos/' + x), '/estudio/estudio.js', '/estudio/estudio.css'];

@@ -40,7 +40,10 @@ body.con-plato #modal{visibility:hidden;pointer-events:none}
 .td-vec[hidden]{display:flex!important;visibility:hidden}
 .td-tit{margin:4px 0 0;font:900 100px/.98 var(--f-titulo);letter-spacing:-.045em;text-wrap:balance}
 .td-art{margin:16px 0 12px;font:400 23px/1.2 var(--f-texto);letter-spacing:0;text-wrap:balance}
-.td-ira{color:inherit;text-decoration:underline transparent 1.5px;text-underline-offset:.22em;transition:text-decoration-color .2s}
+.td-ira{display:inline;margin:0;padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;text-align:inherit;text-shadow:inherit;text-wrap:inherit;cursor:pointer;color:inherit;text-decoration:underline transparent 1.5px;text-underline-offset:.22em;transition:text-decoration-color .2s}
+.td-art .td-ira{text-decoration-color:color-mix(in srgb,currentColor 38%,transparent)}
+.td-tit .td-ira:not(:hover,:focus-visible){text-decoration:none}
+.td-tit .td-ira{text-decoration-thickness:.035em;text-underline-offset:.1em}
 .td-ira:hover,.td-ira:focus-visible{text-decoration-color:currentColor}
 .td-art small{display:block;margin-top:5px;font:400 15px/1.3 var(--f-texto);letter-spacing:0;color:var(--td-bajo)}
 .td-onda{display:block;width:100%;height:46px;cursor:pointer;touch-action:none}

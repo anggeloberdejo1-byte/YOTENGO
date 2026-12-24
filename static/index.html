@@ -3878,7 +3878,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24.14-completa';
+const VERSION='2026.12.24.15-busca';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;
