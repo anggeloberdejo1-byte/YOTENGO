@@ -745,7 +745,7 @@ class Plato {
   }
   cierra(luego) { if (!this.abierto) { luego?.(); return; } this.luego = luego || null; if (history.state?.plato) history.back(); else this.sale(); }
   sale(aVideo) {                                        // el disco se va al reproductor chiquito y la música sigue
-    if (!this.abierto) return; this.finRampa(); this.fin = null; this.son.cierra(); this.sueltaMusica(); this.ojo(null); this.lis.cierra(); this.abierto = false; const s = this.el, l = this.luego, m = $('#modal'); this.luego = null; m.inert = false; document.body.classList.remove('con-plato'); if (document.fullscreenElement) document.exitFullscreen(); if ($('#menu')) cerrarMenu();
+    if (!this.abierto) return; this.finRampa(); this.fin = null; this.son.cierra(); this.sueltaMusica(); this.ojo(null); this.lis.cierra(); this.abierto = false; const s = this.el, l = this.luego, m = $('#modal'); this.luego = null; m.inert = false; document.body.classList.remove('con-plato'); sueltaCompleta(); if ($('#menu')) cerrarMenu();
     if (enModal) { const mini = !aVideo; m.classList.toggle('pip', mini); m.setAttribute('aria-modal', String(!mini)); document.body.classList.toggle('conpip', mini); pintarPip(); if (aVideo) m.querySelector('.box').focus({ preventScroll: true }); }
     s.classList.remove('td-listo'); s.classList.add('td-fuera'); const fin = () => { this.duerme = null; s.hidden = true; s.classList.remove('td-fuera'); this.vuelo = null; this.alMoverse?.(); };
     const a = !aVideo && enModal && !calma.matches && ($('#pipArt').offsetWidth ? $('#pipArt') : m.querySelector('.reprod')).getBoundingClientRect(); this.duerme = setTimeout(fin, 640);

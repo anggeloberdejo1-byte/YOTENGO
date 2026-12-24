@@ -74,7 +74,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.24.13-franja"   # debe coincidir con la de la página
+VERSION = "2026.12.24.14-completa"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -6584,7 +6584,7 @@ def _act_local():
 def api_actualizacion():
     if not _act_local():
         return jsonify(hay=False)
-    if time.time() - _act["t"] > (20 if request.args.get("ya") else 1500):
+    if time.time() - _act["t"] > (20 if request.args.get("ya") else 600):
         try:
             _act["vista"] = _version_en(_act_bajar(ACT_VERSION, 12000, 10).decode("utf-8", "ignore"))
             _act["t"] = time.time()
