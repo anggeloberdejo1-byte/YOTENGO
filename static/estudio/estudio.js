@@ -502,7 +502,7 @@ class Casa {
   }
   cierra(foco = true) { if (this.abto == null) return; const i = this.abto; this.abto = null; this.todo.hidden = this.tt.hidden = true; this.todo.innerHTML = ''; this.fijo.classList.remove('todos'); if (foco) this.lis[i]?.focus({ preventScroll: true }); this.despierta(); }
   toca(c) { if (c.v.estado === 'estreno') { toast(t('estrenoB')); return; } this.señala(null); abrir(c.v); }
-  menu(c, x, y) { menuMas(c.v, { closest: () => ({ set hidden(_) { } }) }, x, y); }
+  menu(c, x, y) { menuMas(c.v, { closest: () => ({ set hidden(_) { } }) }, x, y, { h: enlaceV(c.v) }); }
   mezcla() { const ya = new Set(), vs = []; for (const e of this.d?.estantes || []) if (e.clave !== 'subs_yt') for (const v of e.videos) if (!v.estado && !ya.has(v.id)) { ya.add(v.id); vs.push(v); } if (vs.length) tocarLista(vs, 0, true, { id: 'x:mezcla', nombre: tx('miMezcla') }); }
   baja(i) { const tr = this.pista.offsetTop + this.el.offsetTop - this.fijoTop(); if (i < 3) scrollTo({ top: Math.round(tr + IRA[i] * this.H), behavior: 'smooth' }); else this.aEstante(-1); }
   aEstante(i) { const el = i < 0 ? this.el.querySelector('.i3-et') : this.el.querySelectorAll('.i3-est .est')[i]; if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - this.fijoTop() - 18, behavior: 'smooth' }); }
