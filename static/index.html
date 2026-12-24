@@ -3831,7 +3831,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24-lado';
+const VERSION='2026.12.24-todos';
 async function revisarVersion(){
   let v=null,red=true;try{const r=await fetch('/api/version',{cache:'no-store'});if(r.ok)v=(await r.json()).version;}catch(_){red=false;}
   sinMac=!red;avisoRed();
