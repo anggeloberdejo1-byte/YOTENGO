@@ -729,7 +729,7 @@ class Plato {
   /* ---- entrar, salir y cambiar de disco ---- */
   abre(desde) {
     if (this.abierto || !enModal) return; this.abierto = this.viene = true; clearTimeout(this.duerme); this.duerme = null; if (this.antes == null) this.antes = modoR; modoR = 'audio';
-    const h = history.state || { v: vista }; if (!h.plato) { history.replaceState({ ...h, y: scrollY }, ''); history.pushState({ ...h, plato: 1, y: scrollY }, ''); }
+    const h = history.state || { v: vista }; if (!h.plato) { history.replaceState({ ...h, y: scrollY }, ''); history.pushState({ ...h, plato: 1, y: scrollY }, ''); cima = h.d || 0; }
     const s = this.el; this.d = null; s.hidden = false; s.classList.remove('td-listo', 'td-fuera', 'td-cambio'); this.idioma(); this.mide(); this.vuelta = desde && 'vuelta' in desde ? desde.vuelta : conFoco(); document.body.classList.add('con-plato'); $('#modal').inert = true; s.focus({ preventScroll: true });
     const va = desde || this.cargando ? reanudarEn(enModal) || 0 : M().currentTime || 0; this.obj = { v: enModal, seg: va, hasta: performance.now() + (desde ? 9000 : 60) }; this.v = null; this.i = -1; this.vuelo = null; this.cambio();
     const T = this.T, m = this.m; T.vel = 0; T.teta = DESCANSO; T.vt = 0; T.alto = 1; T.giro = desde?.giro ?? -.12; this.viaje = true; this.guarda = false; this.fin = null; this.ts = 0; this.son.abre();

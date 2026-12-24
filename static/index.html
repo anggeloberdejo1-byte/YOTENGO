@@ -491,6 +491,9 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
 .letra-txt .ln.vacia{min-height:1em}
 .letra-txt pre{margin:0;white-space:pre-wrap;font:400 var(--t-md)/1.6 var(--f-texto)}
 .letra-txt .info{opacity:.7;font-weight:400}
+/* La flecha que asoma al deslizar de lado */
+.va-lado{position:fixed;z-index:58;top:50%;margin-top:-24px;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--fondo-2);color:var(--tinta);border:1px solid var(--linea);box-shadow:0 10px 30px -10px rgba(0,0,0,.5);pointer-events:none;transition:opacity .2s,background .15s,color .15s}
+.va-lado.ya{background:var(--acento);color:var(--sobre-acento);border-color:var(--acento)}
 /* Tab + flechas: tus ventanas abiertas, con la portada de cada una */
 .pasa-ven{position:fixed;z-index:10002;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:calc(100vw - 40px);padding:16px;border-radius:26px;background:var(--fondo-2);color:var(--tinta);border:1px solid var(--linea);box-shadow:0 30px 80px -20px rgba(0,0,0,.6)}
 .pv-fila{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.pasa-ven p{margin:12px 0 2px;text-align:center;font:400 .875rem/1.4 var(--f-texto);color:var(--tinta-2)}
@@ -1888,14 +1891,14 @@ async function biblioteca(){
     return `<li><span class="tipo">${esc(a.nombre.slice(p+1).toUpperCase())}</span><span class="nom">${esc(p>0?a.nombre.slice(0,p):a.nombre)}</span><span class="mb">${a.mb} MB</span></li>`;}).join('')+'</ul>':`<p class="vacio">${t('sinDesc')}</p>`),t('biblioteca'));
 }
 /* Historial: el botón atrás (de la app, de Chrome o el gesto) vuelve a la pantalla anterior */
-let desdeHist=false,profundidad=0,volverY=0;            // volverY: hasta dónde había bajado en la vista a la que regresa
+let desdeHist=false,profundidad=0,cima=0,volverY=0;            // volverY: hasta dónde había bajado en la vista a la que regresa
 function apuntar(estado){
   if(desdeHist)return;
   volverY=0;
   const act=history.state;
   if(act&&act.v===estado.v&&act.q===estado.q&&act.nombre===estado.nombre)return;
   if(act)history.replaceState({...act,y:scrollY},'');
-  profundidad=(act?.d??-1)+1;
+  cima=profundidad=(act?.d??-1)+1;                         // cima: hasta dónde se puede ir hacia adelante
   (act?history.pushState:history.replaceState).call(history,{...estado,d:profundidad},'');
 }
 const puedeVolver=()=>(history.state?.d||0)>0;
@@ -1916,6 +1919,36 @@ addEventListener('popstate',e=>{
   const y=st_.y||0;[0,120,450].forEach(ms=>setTimeout(()=>scrollTo(0,y),ms));
 });
 document.addEventListener('click',e=>{if(e.target.closest('[data-atras]'))history.back();});
+/* Deslizar de lado con dos dedos: atrás / adelante entre las pantallas de YOTENGO (nunca sale de la app).
+   No actúa en Inicio, con el reproductor grande o el tocadiscos abiertos, ni encima de algo que ya se mueve de lado. Un deslizamiento, un paso. */
+{const LLEGA=220;let suma=0,alto=0,eje='',ult=0,hecho=0,antes=0,flecha=null,quitaT;
+  const seMueve=x=>{for(;x&&x!==document.body;x=x.parentElement){if(x.scrollWidth>x.clientWidth+2&&/auto|scroll/.test(getComputedStyle(x).overflowX))return true;}return false;};
+  const ocupado=x=>vista==='inicio'||window.Vinilos?.abierto||(enModal&&!$('#modal').classList.contains('pip'))||$('#menu')||$('#mAjustes').classList.contains('on')||$('#mDlg').classList.contains('on')||!!x.closest?.('#side,#modal,.dl,input,textarea,select')||seMueve(x);
+  const suelta=()=>{suma=alto=0;eje='';if(flecha){const f=flecha;flecha=null;f.classList.remove('ya');f.style.opacity=0;setTimeout(()=>f.remove(),260);}};
+  const pinta=(atras,p,hay)=>{
+    if(!flecha){flecha=document.createElement('div');flecha.className='va-lado';flecha.setAttribute('aria-hidden','true');document.body.appendChild(flecha);}
+    if(flecha.dataset.a!==String(atras)){flecha.dataset.a=atras;flecha.innerHTML=svg(atras?I.izq:I.der,24);}
+    const m=$('main').getBoundingClientRect(),q=hay?p:p*.3;
+    flecha.style.left=(atras?Math.max(0,m.left)-56+q*76:innerWidth+4-q*76)+'px';flecha.style.opacity=hay?.25+q*.75:.3;flecha.classList.toggle('ya',hay&&p>=1);
+  };
+  addEventListener('wheel',e=>{
+    const x=e.deltaX,y=e.deltaY,ahora=performance.now(),quieto=ahora-ult>150;ult=ahora;clearTimeout(quitaT);quitaT=setTimeout(suelta,170);
+    if(hecho){                                         // lo que queda del impulso no cuenta; otro empujón sí
+      const otro=ahora-hecho>380&&Math.abs(x)>24&&Math.abs(x)>antes*2.2;antes=Math.abs(x);
+      if(!quieto&&!otro)return;hecho=0;suma=alto=0;eje='';
+    }
+    if(quieto){suma=alto=0;eje='';}
+    if(e.defaultPrevented||e.ctrlKey||e.shiftKey){eje='no';return;}
+    suma+=x;alto+=Math.abs(y);
+    if(!eje){if(Math.abs(suma)+alto<14)return;eje=Math.abs(suma)>alto*1.6&&!ocupado(e.target)?'lado':'no';}
+    if(eje!=='lado')return;
+    if(alto>Math.abs(suma)){eje='no';if(flecha)suelta();eje='no';return;}
+    const atras=suma<0,d=history.state?.d||0,hay=atras?d>0:d<cima,p=Math.min(1,Math.abs(suma)/LLEGA);
+    pinta(atras,p,hay);
+    if(p<1||!hay)return;
+    hecho=ahora;antes=Math.abs(x);history.replaceState({...history.state,y:scrollY},'');atras?history.back():history.forward();
+  },{passive:true});
+}
 function ir(k){apuntar({v:k});if(k==='recibidos')vistaRecibidos();else if(k==='inicio')inicio();else if(k==='biblioteca')biblioteca();else if(k==='playlists')vistaPlaylists();else if(k==='vinilos')window.Vinilos?Vinilos.pared():vistaPlaylists();else if(k.startsWith('pl:'))vistaPlaylist(k.slice(3));else if(k.startsWith('album:'))vistaAlbum(k.slice(6));else if(k==='movil')vistaMovil();else if(k==='deportes')vistaDeportes();else if(k==='peliculas')vistaPeliculas();else if(k==='addons')vistaAddons();else if(k.startsWith('ficha:'))vistaFicha(k.slice(6));else if(k.startsWith('adcat:'))vistaAdCat(k.slice(6));else if(k.startsWith('pelis:'))vistaPelisLista(k.slice(6));else if(k.startsWith('yt:'))feedYT(k.slice(3));else mio(k);}
 function rerender(){
   sinSalto=true;
@@ -3798,7 +3831,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24-menu';
+const VERSION='2026.12.24-lado';
 async function revisarVersion(){
   let v=null,red=true;try{const r=await fetch('/api/version',{cache:'no-store'});if(r.ok)v=(await r.json()).version;}catch(_){red=false;}
   sinMac=!red;avisoRed();
