@@ -74,7 +74,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.24-todos"   # debe coincidir con la de la página
+VERSION = "2026.12.24.11-botones"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -6550,6 +6550,162 @@ def api_movil_wifi():
                     "url2": por_ip if nombre else None, "qr2": qr_svg(por_ip) if nombre else None})
 
 
+# ---- Botón Actualizar: mira si en GitHub hay una versión más nueva y la instala con un clic (sin cuenta).
+# La versión lleva números al principio (año.mes.día.vuelta-nombre): solo se ofrece si es MAYOR que la de aquí.
+ACT_VERSION = "https://raw.githubusercontent.com/anggeloberdejo1-byte/YOTENGO/main/server.py"
+ACT_ZIP = "https://github.com/anggeloberdejo1-byte/YOTENGO/archive/refs/heads/main.zip"
+_act = {"vista": None, "t": 0.0, "ocupado": False}
+_act_lock = threading.Lock()
+
+
+def _num_version(v):
+    return tuple(int(n) for n in re.findall(r"\d+", (v or "").split("-")[0]))
+
+
+def _version_en(texto, pagina=False):
+    m = re.search(r"const VERSION='([^']+)'" if pagina else r'^VERSION = "([^"]+)"', texto, re.M)
+    return m.group(1) if m else None
+
+
+def _act_bajar(url, tope, espera):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "YOTENGO"}), timeout=espera) as r:
+        return r.read(tope)
+
+
+def _act_local():
+    """Solo desde esta misma computadora y desde la propia página de YOTENGO."""
+    casa = (request.host or "").split(":")[0]
+    origen = request.headers.get("Origin")
+    return (request.remote_addr in ("127.0.0.1", "::1") and casa in ("127.0.0.1", "localhost")
+            and (not origen or origen == f"http://{request.host}"))
+
+
+@app.get("/api/actualizacion")
+def api_actualizacion():
+    if not _act_local():
+        return jsonify(hay=False)
+    if time.time() - _act["t"] > (20 if request.args.get("ya") else 1500):
+        try:
+            _act["vista"] = _version_en(_act_bajar(ACT_VERSION, 12000, 10).decode("utf-8", "ignore"))
+            _act["t"] = time.time()
+        except Exception:
+            return jsonify(hay=False, actual=VERSION, error="sin_red")
+    v = _act["vista"]
+    return jsonify(hay=bool(v) and _num_version(v) > _num_version(VERSION), nueva=v, actual=VERSION)
+
+
+def _act_poner(origen, destino):
+    """Cambia un archivo de una vez (nunca queda a medias). En Windows puede estar ocupado un momento."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    paso = destino.with_name(destino.name + ".nuevo")
+    shutil.copyfile(origen, paso)
+    if destino.suffix in (".sh", ".command"):
+        paso.chmod(0o755)
+    for i in range(20):
+        try:
+            os.replace(paso, destino)
+            return
+        except PermissionError:
+            if i == 19:
+                raise
+            time.sleep(0.25)
+
+
+def _act_instalar():
+    """Baja, revisa, guarda una copia de lo de ahora y cambia el programa. Devuelve la versión puesta."""
+    import io
+    import tempfile
+    import zipfile
+    propios = ["identificar.py", "LEEME.txt"] + (["iniciar-windows.ps1", "Iniciar YOTENGO.cmd"] if ES_WIN
+                                                 else ["servidor.sh", "Iniciar YOTENGO.command"])
+    try:
+        paquete = _act_bajar(ACT_ZIP, 60_000_000, 60)
+    except Exception:
+        raise RuntimeError("sin_red")
+    with tempfile.TemporaryDirectory(prefix="yotengo-", ignore_cleanup_errors=True) as tmp:
+        tmp, lista = Path(tmp), []
+        try:
+            with zipfile.ZipFile(io.BytesIO(paquete)) as z:
+                for info in z.infolist():
+                    partes = info.filename.split("/")[1:]          # sin la carpeta YOTENGO-main
+                    rel = "/".join(partes)
+                    if info.is_dir() or any(p in ("", ".", "..") or "\\" in p or ":" in p for p in partes):
+                        continue
+                    if rel == "server.py" or rel in propios or partes[0] == "static":
+                        (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                        (tmp / rel).write_bytes(z.read(info))
+                        lista.append(rel)
+            nueva = _version_en((tmp / "server.py").read_text("utf-8"))
+            sirve = nueva and nueva == _version_en((tmp / "static/index.html").read_text("utf-8"), True)
+        except Exception:
+            sirve = False
+        if not sirve:
+            raise RuntimeError("no_sirve")
+        if _num_version(nueva) <= _num_version(VERSION):
+            raise RuntimeError("al_dia")
+        # Se prende la nueva aparte, sin tocar nada, para saber que arranca en esta computadora
+        try:
+            prueba = subprocess.run([sys.executable, "-c", "import server, os; os._exit(0)"], cwd=tmp, timeout=120,
+                                    env={**os.environ, "YOTENGO_SIN_APPLE_MUSIC": "1", "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+                                    stdin=subprocess.DEVNULL, capture_output=True,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if prueba.returncode:
+                print("Actualizar: la nueva no arranca aquí:", prueba.stderr.decode("utf-8", "ignore")[-800:])
+        except Exception as e:
+            print("Actualizar:", e)
+            prueba = None
+        if prueba is None or prueba.returncode:
+            raise RuntimeError("no_arranca")
+        # Copia de lo de ahora (el programa y los datos)
+        copia = BASE / "_versiones_anteriores" / f"{VERSION}_{time.strftime('%Y%m%d-%H%M%S')}"
+        copia.mkdir(parents=True)
+        shutil.copytree(BASE / "static", copia / "static")
+        for f in ["server.py", "perfil.json"] + propios:
+            if (BASE / f).exists():
+                shutil.copy2(BASE / f, copia / f)
+        # server.py e index.html al final; si algo falla, vuelve todo a como estaba
+        lista.sort(key=lambda r: (r == "server.py", r == "static/index.html", r))
+        try:
+            for rel in lista:
+                _act_poner(tmp / rel, BASE / rel)
+        except Exception as e:
+            print("Actualizar: no se pudo copiar, vuelvo a la anterior:", e)
+            for rel in lista:
+                try:                               # cada uno por su lado: uno trabado no frena a los demás
+                    (BASE / (rel + ".nuevo")).unlink(missing_ok=True)
+                    if (copia / rel).exists():
+                        if (copia / rel).read_bytes() != (BASE / rel).read_bytes():
+                            _act_poner(copia / rel, BASE / rel)
+                    else:
+                        (BASE / rel).unlink(missing_ok=True)
+                except Exception as e2:
+                    print("Actualizar: no volvió", rel, e2)
+            raise RuntimeError("no_pude")
+    return nueva
+
+
+@app.post("/api/actualizar")
+def api_actualizar():
+    if not _act_local():
+        return jsonify(error="solo_local"), 403
+    if not _act_lock.acquire(blocking=False):
+        return jsonify(error="ya_va"), 409
+    _act["ocupado"] = True                     # mientras tanto, el servidor no se reinicia a medias
+    try:
+        return jsonify(ok=True, version=_act_instalar())
+    except RuntimeError as e:
+        return jsonify(error=str(e)), 500
+    except Exception as e:
+        print("Actualizar:", e)
+        return jsonify(error="no_pude"), 500
+    finally:
+        def suelta():
+            time.sleep(0.7)                    # que la respuesta alcance a llegar a la página
+            _act["ocupado"] = False
+        threading.Thread(target=suelta, daemon=True).start()
+        _act_lock.release()
+
+
 if __name__ == "__main__":
     # El servidor se reinicia solo cuando se actualizan sus archivos (no hace falta cerrarlo a mano)
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
@@ -6568,7 +6724,10 @@ if __name__ == "__main__":
 
     def _reinicio_forzado(self, filename):
         try:
+            while _act["ocupado"]:
+                time.sleep(0.1)
             self.log_reload(filename)
+            lock.acquire(timeout=3)            # que no lo agarre a mitad de guardar el perfil
         finally:
             os._exit(3)
     _recarga.ReloaderLoop.trigger_reload = _reinicio_forzado
