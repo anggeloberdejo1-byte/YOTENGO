@@ -1070,8 +1070,14 @@ function aplicarTema(){
   r.dataset.paleta=c.paleta||'atardecer';r.dataset.modo=modo;
   r.dataset.tema=(modo==='dark'||(modo==='auto'&&prefiereOscuro.matches))?'dark':'light';
   guardar('dpModo',modo);guardar('dpPaleta',r.dataset.paleta);
-  $('meta[name=theme-color]').content=getComputedStyle(r).getPropertyValue('--fondo').trim();window.Estudio3D?.tema();
+  colorFranja();window.Estudio3D?.tema();
 }
+/* La franja del título de la ventana: del color de la app, y negra mientras el tocadiscos está abierto */
+function colorFranja(){
+  const c=document.body.classList.contains('con-plato')?'#000000':getComputedStyle(document.documentElement).getPropertyValue('--fondo').trim(),m=$('meta[name=theme-color]');
+  if(m.content!==c)m.content=c;
+}
+new MutationObserver(colorFranja).observe(document.body,{attributes:true,attributeFilter:['class']});
 prefiereOscuro.addEventListener('change',aplicarTema);
 async function cargarEstado(){
   const d=await api('/api/estado');
@@ -3840,7 +3846,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24.12-cinta';
+const VERSION='2026.12.24.13-franja';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;
