@@ -24,7 +24,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 
 # 2) deno: YouTube exige un motor de JavaScript para leer los videos
 if (-not (Get-Command deno -ErrorAction SilentlyContinue)) {
-  Write-Host "Instalando deno (necesario para YouTube)..."
+  Write-Host "Instalando deno (necesario para los videos)..."
   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://deno.land/install.ps1 | iex"
   Agregar-Ruta "$HOME\.deno\bin"
 }

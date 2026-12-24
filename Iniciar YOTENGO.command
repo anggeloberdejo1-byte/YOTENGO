@@ -13,7 +13,7 @@ fi
 
 # 2) deno: YouTube ahora exige un motor de JavaScript para leer los videos
 if ! command -v deno >/dev/null; then
-  echo "Instalando deno (necesario para YouTube)..."
+  echo "Instalando deno (necesario para los videos)..."
   curl -fsSL https://deno.land/install.sh | sh -s -- -y >/dev/null
   export PATH="$HOME/.deno/bin:$PATH"
 fi
