@@ -7,6 +7,7 @@ import base64
 import hashlib
 import html as html_mod
 import difflib
+import statistics
 import json
 import math
 import os
@@ -74,7 +75,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.24.18-cine"   # debe coincidir con la de la página
+VERSION = "2026.12.24.19-atiempo"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -3158,6 +3159,144 @@ def api_letra(vid):
             out["de_version"] = nota_v                 # se avisa: es la letra de la versión de otro artista
     cache_letra[vid] = dict(out, _t=time.time(), _info=bool(info))
     return jsonify(out)
+
+
+# ------------------------------------------------------------------ la letra, a tiempo con lo que suena
+# La letra viene cronometrada con el disco; un videoclip trae otra intro, o le quitan una parte. Aquí se escucha
+# la canción UNA vez (Mac con chip Apple) o se leen los subtítulos del video, y cada línea se pone donde se canta.
+_tiempos, _tiempos_quiere = {}, {"vid": None}
+
+
+def _dichas_audio(vid):
+    """[(palabra, segundo)] de lo que se oye en la canción. None si esta computadora no puede."""
+    try:
+        import mlx_whisper
+        import numpy as np
+    except ImportError:
+        return None
+    tmp = GENERADOS / (vid + ".tiempos.audio")
+    try:
+        _bajar_audio_youtube(vid, tmp)
+        audio = _audio_16k(tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+    with _candado_oido:
+        if _tiempos_quiere["vid"] != vid:
+            raise InterruptedError                     # ya pasó a otra canción
+        r = mlx_whisper.transcribe(audio.astype(np.float32) / 32768, path_or_hf_repo=MODELO_WHISPER,
+                                   condition_on_previous_text=False, word_timestamps=True)
+    return [(p, float(w["start"])) for sg in r.get("segments", []) if not _invento(sg, sg.get("text") or "")
+            for w in sg.get("words", []) for p in _palabras(w.get("word"))]
+
+
+def _dichas_subs(vid):
+    """Lo mismo, sacado de los subtítulos que subió el dueño del video."""
+    pistas = {k: v for k, v in (info_video(vid).get("subtitles") or {}).items() if k != "live_chat"}
+    for lang in list(pistas)[:1]:
+        j3 = next((x for x in pistas[lang] if x.get("ext") == "json3"), None)
+        out = []
+        for e in json.loads(bajar_texto(j3["url"])).get("events", []) if j3 else []:
+            ps = _palabras("".join(g.get("utf8", "") for g in e.get("segs") or []).replace("\n", " "))
+            largo = min((e.get("dDurationMs") or 2000) / 1000, .45 * len(ps))
+            out += [(p, e.get("tStartMs", 0) / 1000 + largo * n / len(ps)) for n, p in enumerate(ps)]
+        return out
+    return None
+
+
+def _alinear(lineas, dichas, dur=None, de_subs=False):
+    """El segundo en que se canta cada línea (None = en este video no se canta). None entero si no hay seguridad."""
+    A = [(p, k, n) for k, l in enumerate(lineas) for n, p in enumerate(_palabras(l["texto"]))]
+    con_texto = len({k for _, k, _ in A})
+    if not dichas or not con_texto:
+        return None
+    anclas = {}
+    for b in difflib.SequenceMatcher(None, [a[0] for a in A], [d[0] for d in dichas], autojunk=False).get_matching_blocks():
+        if b.size < 3:
+            continue
+        for z in range(b.size):
+            _, k, n = A[b.a + z]
+            if n <= 2 and k not in anclas:
+                anclas[k] = dichas[b.b + z][1] - .28 * n - lineas[k]["t"]
+    # una coincidencia sola engaña (coros repetidos): solo cuentan las que tienen vecinas con el mismo corrimiento
+    ks = sorted(anclas)
+    firmes = {}
+    for i, k in enumerate(ks):
+        cerca = [anclas[q] for q in ks[max(0, i - 4): i + 5] if abs(anclas[q] - anclas[k]) < 1.3]
+        if len(cerca) >= 4:
+            firmes[k] = statistics.median(cerca)
+    if len(firmes) < max(5, .3 * con_texto):
+        return None
+    if de_subs:                                        # los subtítulos salen un poco antes de la voz
+        firmes = {k: (0.0 if abs(v) < 1.3 else v + .5) for k, v in firmes.items()}
+    ks, out = sorted(firmes), []
+    for k, l in enumerate(lineas):
+        a = max((q for q in ks if q <= k), default=None)
+        b = min((q for q in ks if q >= k), default=None)
+        if a is None or b is None or a == b or abs(firmes[a] - firmes[b]) < 1.3:
+            if a is None or b is None or a == b:
+                c = firmes[b if a is None else a]
+            else:
+                c = firmes[a] + (firmes[b] - firmes[a]) * (k - a) / (b - a)
+            out.append(l["t"] + c)
+            continue
+        # aquí el video corta o agrega algo: la línea va con la parte en la que cabe
+        ini, fin = lineas[a]["t"] + firmes[a], lineas[b]["t"] + firmes[b]
+        cabe = [t for t in ((l["t"] + firmes[a], l["t"] + firmes[b]) if k - a <= b - k else (l["t"] + firmes[b], l["t"] + firmes[a]))
+                if ini < t < fin - .2]
+        out.append(cabe[0] if cabe else None)
+    ant = -1.0
+    for k, t in enumerate(out):
+        if t is None:
+            continue
+        if t < -1 or (dur and t > dur) or t < ant - .5:
+            out[k] = None
+            continue
+        ant = out[k] = round(max(t, ant, 0), 2)
+    return out if any(t is not None for t in out) else None
+
+
+def _trabajo_tiempos(vid, lineas, firma):
+    est = _tiempos[vid]
+    try:
+        dur = info_video(vid).get("duration")
+        try:                                           # primero lo rápido; el audio lo afina después
+            t = _alinear(lineas, _dichas_subs(vid), dur, True)
+            if t:
+                est.update(t=t, de="subtitulos")
+        except Exception:
+            pass
+        dichas = _dichas_audio(vid)
+        t = _alinear(lineas, dichas, dur) if dichas else None
+        if t:
+            est.update(t=t, de="audio")
+        est["estado"] = "listo" if est.get("t") else "no"
+        (GENERADOS / (vid + ".tiempos.json")).write_text(json.dumps({"firma": firma, **est}))
+    except InterruptedError:
+        _tiempos.pop(vid, None)
+    except Exception as e:
+        est["estado"], est["_t"] = "listo" if est.get("t") else "no", time.time()
+        print(f"  [YOTENGO] tiempos de la letra {vid}: {e!r}"[:200], flush=True)
+
+
+@app.get("/api/letra/<vid>/tiempos")
+def api_letra_tiempos(vid):
+    lineas = (cache_letra.get(vid) or {}).get("sincronizada")
+    if not lineas or not re.fullmatch(r"[\w-]{11}", vid):
+        return jsonify({"estado": "no"})
+    _tiempos_quiere["vid"] = vid
+    firma = hashlib.md5(json.dumps(lineas).encode()).hexdigest()[:12]
+    est = _tiempos.get(vid)
+    if est is None or est.get("firma") != firma:
+        try:
+            g = json.loads((GENERADOS / (vid + ".tiempos.json")).read_text())
+        except Exception:
+            g = {}
+        if g.get("firma") == firma:
+            est = _tiempos[vid] = g
+        else:
+            est = _tiempos[vid] = {"estado": "oyendo", "firma": firma}
+            threading.Thread(target=_trabajo_tiempos, args=(vid, lineas, firma), daemon=True).start()
+    return jsonify({k: est.get(k) for k in ("estado", "t", "de")})
 
 
 # ------------------------------------------------------------------ información del video
