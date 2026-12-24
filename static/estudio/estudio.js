@@ -332,8 +332,9 @@ const llano = s => s.replace(/\*/g, ''), realza = s => esc(s).replace(/\*([^*]+)
 /* =====================================================================
    6. El Inicio: una sola escena fija que cambia mientras se baja
    ===================================================================== */
-const TM = { cinta: [0, 1.75], mon: [1.0, 1.98], ani: [3.1, 3.78], tun: [4.44, 5.2], fin: [6.1, 6.64], total: 6.7 }, IRA = [0, 2.5, 4.1];
-const TREN = 22, TREN2 = 26, POR_FILA = 15, VUELO = 3.6, LETRA = '"Arial Black","Archivo Black",Arial,sans-serif', AP = .048;
+const TM = { cinta: [0, 2.45], mon: [1.7, 2.68], ani: [3.8, 4.48], tun: [5.14, 5.9], fin: [6.8, 7.34], total: 7.4 }, IRA = [0, 3.2, 4.8];
+/* portadas de cada cinta: tienen que sumar más que el camino, o se le ve el final */
+const TREN = 40, TREN2 = 40, POR_FILA = 15, VUELO = 3.6, LETRA = '"Arial Black","Archivo Black",Arial,sans-serif', AP = .048;
 /* en el iPhone no viene Arial Black: ahí entra una casi igual, y el título se vuelve a pintar cuando llega */
 const hayNegra = (() => { const g = document.createElement('canvas').getContext('2d'); g.font = '40px monospace'; const a = g.measureText('Buenos').width; g.font = '40px "Arial Black",monospace'; return g.measureText('Buenos').width !== a; })();
 const conLetra = hayNegra ? null : document.fonts.load('40px "Archivo Black"', 'Aáñ¿').catch(() => { });
@@ -382,13 +383,13 @@ class Casa {
   desmonta() { if (!this.activo) return; this.activo = false; this.ob.disconnect(); cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.rev); clearInterval(this.esc); $('#main').classList.remove('con3d'); this.sobre = null; }
   /* qué portada va en cada carta: una de cada estante por vuelta, para que haya de todo */
   reparte(d) {
-    const cel = innerWidth < 700, es = (d.estantes || []).slice(0, EN_LISTA).map(e => e.videos.filter(v => v.miniatura)), N = cel ? 48 : tope((es.length + 3) * 6, 60, 96), k = tope(Math.ceil(N / Math.max(1, es.length)), 4, 14), ya = new Set(), l = [], viejas = new Map(this.cs.map(c => [c.v.id, c]));
+    const cel = innerWidth < 700, es = (d.estantes || []).slice(0, EN_LISTA).map(e => e.videos.filter(v => v.miniatura)), N = cel ? 64 : 130, k = tope(Math.ceil(N / Math.max(1, es.length)) + 2, 4, 40), ya = new Set(), l = [], viejas = new Map(this.cs.map(c => [c.v.id, c]));
     const mete = (v, e, j) => { if (l.length < N && !ya.has(v.id)) { ya.add(v.id); l.push({ v, e, j }); } }; const doble = es.map((_, e) => /^(gusta|historial|youtube)$/.test(d.estantes[e].clave) ? 2 : 1); for (let j = 0; j < k; j++) es.forEach((vs, e) => { for (let q = 0; q < doble[e]; q++) { const v = vs[j * doble[e] + q]; if (v) mete(v, e, j); } });
     /* dos del mismo artista suelen traer la misma carátula: que no queden una junto a la otra */
     const de = x => (x.v.canal || x.v.titulo || '').toLowerCase().replace(/\s*-\s*topic$/, ''); for (let i = 1; i < l.length; i++) { const cer = new Set(l.slice(Math.max(0, i - 5), i).map(de)); if (!cer.has(de(l[i]))) continue; const k2 = l.findIndex((x, q) => q > i && !cer.has(de(x))); if (k2 > 0) l.splice(i, 0, l.splice(k2, 1)[0]); }
     const cu = es.map(() => 0); this.otras = es.map(vs => vs.filter(v => !ya.has(v.id)));
     this.cs = l.map(({ v, e }, i) => { const asp = cuadrada(v) ? 1 : 16 / 9, c = viejas.get(v.id) || { p: [0, 0, 0], q: [0, 0, 0, 1], sal: 0, enf: 0 }; Object.assign(c, { v, e, j: cu[e]++, i, asp, foto: this.E.foto(urlsDe(v), asp), se: (i * .381) % 1, k: 0, a: 0, bl: 0, h: .5, osc: 1 }); return c; });
-    this.cs.forEach((c, i) => { c.foto.chica = i >= TREN; }); const n = this.cs.length, tr = Math.min(TREN, n), li = [], ld = []; this.tren = tr; this.tren2 = Math.min(cel ? 18 : TREN2, n - tr); for (let i = tr; i < n; i++) (i % 2 ? ld : li).push(this.cs[i]); for (let i = 0; i < tr; i++) (i % 2 ? ld : li).push(this.cs[i]); li.forEach((c, j) => c.m = [-1, j, li.length]); ld.forEach((c, j) => c.m = [1, ld.length - 1 - j, ld.length]);
+    this.cs.forEach((c, i) => { c.foto.chica = i >= TREN; }); const n = this.cs.length, tr = Math.min(cel ? 28 : TREN, Math.ceil(n / 2)), li = [], ld = []; this.tren = tr; this.tren2 = Math.min(cel ? 18 : TREN2, n - tr); for (let i = tr; i < n; i++) (i % 2 ? ld : li).push(this.cs[i]); for (let i = 0; i < tr; i++) (i % 2 ? ld : li).push(this.cs[i]); li.forEach((c, j) => c.m = [-1, j, li.length]); ld.forEach((c, j) => c.m = [1, ld.length - 1 - j, ld.length]);
     this.E.limpia(new Set(this.cs.map(c => c.foto))); this.cs.forEach((c, i) => this.E.pide(c.foto, false));
   }
   mide() {

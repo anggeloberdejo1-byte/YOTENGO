@@ -4,7 +4,7 @@ body{overflow-x:clip}
 #main.con3d{padding:0}#main.con3d>.contenido{max-width:none;animation:none}
 .i3{--i3h:calc(100vh - var(--tope) - var(--tabs));--ser:var(--f-titulo)}
 @supports (height:100svh){.i3{--i3h:calc(100svh - var(--tope) - var(--tabs) - env(safe-area-inset-bottom)*var(--conT,0))}}
-.i3-pista{position:relative;height:calc(var(--i3h)*7.7)}
+.i3-pista{position:relative;height:calc(var(--i3h)*8.4)}
 .i3-fijo{position:sticky;top:var(--tope);height:var(--i3h);overflow:hidden;overflow:clip;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;color:var(--tinta)}
 .i3-fijo.jala{cursor:grabbing!important}
 .i3-fijo.oscuro{--tinta:#f3efe8;--tinta-2:#bdb5a8;--fondo:#0c0b0d;--fondo-2:#17151a;--panel:rgba(255,255,255,.09);--linea:rgba(255,255,255,.2)}
