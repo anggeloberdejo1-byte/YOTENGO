@@ -732,7 +732,7 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
 .modal.pip .reprod.solo-a{display:none}
 .modal.pip:has(#fallo.on) .reprod.solo-a{display:block}
 .modal.pip .bar{position:relative;isolation:isolate;grid-template-columns:52px minmax(0,1fr) repeat(5,auto);gap:0 2px;padding:10px 8px 12px 10px}
-.modal.pip .bar::before{content:'';position:absolute;inset:-30px;z-index:-1;background:var(--art,none) center/cover;filter:blur(30px) saturate(1.5);opacity:.32;pointer-events:none}
+.modal.pip .bar::before{content:'';position:absolute;inset:-30px;z-index:-1;background:var(--art,none) center/cover;filter:blur(30px) saturate(1.5);opacity:.32;pointer-events:none;will-change:transform}
 .modal.pip .bar::after{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,color-mix(in srgb,var(--fondo-2) 30%,transparent),color-mix(in srgb,var(--fondo-2) 75%,transparent))}
 .modal.pip .pip-art{position:relative;width:52px;height:52px;border-radius:9px;background:var(--panel-2) var(--art,none) center/cover;box-shadow:0 4px 12px rgba(0,0,0,.25)}
 .modal.pip:has(#cargando.on) .pip-art::after{content:'';position:absolute;inset:14px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;animation:gira .9s linear infinite}
@@ -754,7 +754,7 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
 .modal.pip .pip-play.sonando .i-pausa{display:inline}
 .modal.pip .pip-prog{display:block;position:relative;height:3px;background:color-mix(in srgb,var(--tinta) 14%,transparent);cursor:pointer}
 .modal.pip .pip-prog::before{content:'';position:absolute;inset:-7px 0}
-.modal.pip .pip-prog i{position:absolute;inset:0 auto 0 0;width:0;background:var(--acento);transition:width .25s linear}
+.modal.pip .pip-prog i{position:absolute;inset:0;transform:scaleX(0);transform-origin:0 50%;will-change:transform;background:var(--acento)}
 .modal.pip .pip-prog:hover{height:5px;margin-top:-2px}
 .modal.pip .reprod{border-radius:0}
 @media (max-width:420px){.modal.pip .bar{grid-template-columns:48px minmax(0,1fr) repeat(5,auto)}.modal.pip .pip-art{width:48px;height:48px}.modal.pip #mgrande{display:none}}
@@ -3378,9 +3378,9 @@ function portadaPip(v){
 function pintarPip(){
   const m=$('#modal');if(!m.classList.contains('pip')||!enModal)return;
   const el=M(),d=el.duration,c=el.currentTime||0,ok=isFinite(d)&&d>0;
-  $('#pipBarra').style.width=ok?(c/d*100).toFixed(2)+'%':'0';
-  $('#pipProg').setAttribute('aria-valuenow',ok?Math.round(c/d*100):0);
-  $('#pipT').innerHTML=(enModal.canal?`<span class="can">${esc(enModal.canal)}</span><span aria-hidden="true">·</span>`:'')+`<span class="tm">${ok?hms(c||0)+' / '+hms(d):hms(c||0)}</span>`;
+  const px=ok?(Math.round(c/d*840)/840).toFixed(4):'0',barra=$('#pipBarra');if(barra._p!==px){barra._p=px;barra.style.transform=`scaleX(${px})`;}
+  const pc=String(ok?Math.round(c/d*100):0),pg=$('#pipProg');if(pg.getAttribute('aria-valuenow')!==pc)pg.setAttribute('aria-valuenow',pc);
+  const tx=(enModal.canal?`<span class="can">${esc(enModal.canal)}</span><span aria-hidden="true">·</span>`:'')+`<span class="tm">${ok?hms(c||0)+' / '+hms(d):hms(c||0)}</span>`;if($('#pipT')._t!==tx){$('#pipT')._t=tx;$('#pipT').innerHTML=tx;}
   const sonando=!el.paused;$('#mplay').classList.toggle('sonando',sonando);$('#mplay').setAttribute('aria-label',sonando?t('pausa')||'Pausa':t('reproducir'));
 }
 for(const x of [P(),A()])['timeupdate','play','pause','durationchange','loadedmetadata'].forEach(ev=>x.addEventListener(ev,pintarPip));
@@ -3878,7 +3878,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24.15-busca';
+const VERSION='2026.12.24.16-liviano';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;
