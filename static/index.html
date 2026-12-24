@@ -1159,7 +1159,11 @@ function abrirDP(v,enlace,fmt){
     else toast(t('dpNoAbre'));
   }).catch(()=>toast(t('dpNoAbre')));
 }
+/* En la barra salen los últimos 5 de cada uno; el resto, con «Ver más» */
+const EN_BARRA=5,barraAbierta={pl:false,seg:false};
 function lateral(){
+  const los=(l,k)=>barraAbierta[k]?l:l.slice(0,EN_BARRA);
+  const mas=(l,k)=>l.length<=EN_BARRA?'':`<button class="it canal it-mas" type="button" data-barra="${k}" aria-expanded="${barraAbierta[k]}" title="${esc(t(barraAbierta[k]?'verMenos':'verMas'))}">${svg(barraAbierta[k]?'<path d="M5 12h14"/>':'<path d="M12 5v14M5 12h14"/>',18)}<span class="lbl">${t(barraAbierta[k]?'verMenos':'verMas')}</span>${barraAbierta[k]?'':`<span class="n">${l.length-EN_BARRA}</span>`}</button>`;
   const actual=k=>vista===k?' aria-current="page"':'';
   const it=(k,ic,lbl,n)=>`<button class="it" type="button" data-v="${k}" title="${esc(lbl)}"${actual(k)}>${svg(I[ic])}<span class="lbl">${esc(lbl)}</span>${n?`<span class="n">${n}</span>`:''}</button>`;
   const yt=st.config.cuenta;
@@ -1167,8 +1171,8 @@ function lateral(){
   $('#side').innerHTML=it('inicio','inicio',t('inicio'))+it('biblioteca','biblioteca',t('biblioteca'))+
    `<p class="sec ojo">${t('tuMusica')}</p>`+
    it('vinilos','disco',t('vnVinilos'))+it('likes','likes',t('likes'),st.likes.size||'')+it('playlists','playlist',t('playlists'),st.playlists.length||'')+it('historial','historial',t('historial'))+it('recibidos','compartir',t('recibidos'),st.recNuevos||'')+it('siguiendo','siguiendo',t('siguiendo'),st.siguiendo.length||'')+it('deportes','trofeo',t('deportes'))+it('peliculas','pelicula',t('peliculas'))+
-   st.playlists.slice(0,8).map(l=>`<button class="it canal" type="button" data-v="pl:${l.id}"${actual('pl:'+l.id)}>${svg(I.playlist,18)}<span class="lbl">${esc(l.nombre)}</span></button>`).join('')+
-   st.siguiendo.slice(0,10).map(s=>`<button class="it canal" type="button" data-canal="${esc(s.nombre)}">${avatar(s.nombre,24)}<span class="lbl">${esc(s.nombre)}</span></button>`).join('')+
+   los(st.playlists,'pl').map(l=>`<button class="it canal" type="button" data-v="pl:${l.id}"${actual('pl:'+l.id)}>${svg(I.playlist,18)}<span class="lbl">${esc(l.nombre)}</span></button>`).join('')+mas(st.playlists,'pl')+
+   los(st.siguiendo,'seg').map(s=>`<button class="it canal" type="button" data-canal="${esc(s.nombre)}">${avatar(s.nombre,24)}<span class="lbl">${esc(s.nombre)}</span></button>`).join('')+mas(st.siguiendo,'seg')+
    (yt?`<p class="sec ojo">${t('deYoutube')}</p>`+it('yt:suscripciones','subs',t('subs'))+it('yt:historial','historial',t('histYT'))+it('yt:ver_mas_tarde','verTarde',t('verTarde'))+it('yt:me_gusta','likes',t('likesYT')):'')+
    (enLaMac?`<p class="sec ojo">${t('enCelular')}</p>`+it('movil','telefono',t('enCelular')):'')+
    `<button class="it solo-movil" type="button" data-ajustes style="margin-top:var(--e4)">${svg(I.ajustes)}<span class="lbl">${t('ajustes')}</span></button>
@@ -3606,6 +3610,7 @@ document.addEventListener('click',e=>{
   if(el=x.closest('[data-chip]')){el.dataset.chip?buscar(el.dataset.chip):inicio(true);return;}
   if(el=x.closest('[data-seguircab]')){seguir(el.dataset.seguircab,el.dataset.url||null);return;}
   if(el=x.closest('[data-canal]')){cajon(false);canal(el.dataset.canal);return;}
+  if(el=x.closest('[data-barra]')){const k=el.dataset.barra,s=$('#side'),y=s.scrollTop;barraAbierta[k]=!barraAbierta[k];lateral();s.scrollTop=y;const b=s.querySelector(`[data-barra="${k}"]`);b?.focus({preventScroll:true});if(!barraAbierta[k])b?.scrollIntoView({block:'nearest'});return;}
   if(el=x.closest('[data-v]')){e.preventDefault();cajon(false);ir(el.dataset.v);return;}
   if(x.closest('#borrarHist')){api('/api/historial/borrar',{}).then(()=>mio('historial'));return;}
   if(x.closest('#cuenta')||x.closest('#conectar2')){toggleCuenta();return;}
@@ -3793,7 +3798,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24-teclas';
+const VERSION='2026.12.24-menu';
 async function revisarVersion(){
   let v=null,red=true;try{const r=await fetch('/api/version',{cache:'no-store'});if(r.ok)v=(await r.json()).version;}catch(_){red=false;}
   sinMac=!red;avisoRed();
