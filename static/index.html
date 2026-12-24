@@ -3367,8 +3367,8 @@ if(/Chrome\//.test(navigator.userAgent)&&!/Mobile/.test(navigator.userAgent)&&['
 $('#pipProg').addEventListener('click',e=>{const el=M(),d=el.duration;if(!isFinite(d)||!d)return;const r=e.currentTarget.getBoundingClientRect(),x=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*d;el.currentTime=x;if(sep())A().currentTime=x;pintarPip();});
 P().addEventListener('click',e=>{if(!$('#modal').classList.contains('pip'))return;e.preventDefault();$('#mplay').click();});
 function ayudaAtajos(x,y){
-  const f=[['F',t('aFull')],['T',t('aTeatro')],['I',t('aMini')],['P',t('vnTocadiscos')],[t('kEspacio')+' / K',t('kPlay')],['N / B',t('kSig')],['← →',t('kSeek')],['J',t('kSeek10')],['↑ ↓',t('kVol')],['M',t('kMute')],['C',t('kSub')],['Shift + C',t('subEstilo')],['+ / −',t('subTam')],['Esc',t('kCerrar')],
-    ['D','MP3'],['W','WAV (Descarga Pro)'],['V','MP4'],['L',t('meGusta')],['S',t('seguir')],['A',t('soloAudio')],['Q',t('calidad')],['U',t('cola')],['Shift + P',t('guardarEnPl')],['H',t('compartir')],['Y',t('letraB')],['R','Temas del set'],['E',t('ecualizador')],
+  const f=[['F',t('aFull')],['T',t('aTeatro')],['I',t('aMini')],['V',t('vnTocadiscos')],[t('kEspacio')+' / K',t('kPlay')],['N / B',t('kSig')],['← →',t('kSeek')],['J',t('kSeek10')],['↑ ↓',t('kVol')],['M',t('kMute')],['C',t('kSub')],['Shift + C',t('subEstilo')],['+ / −',t('subTam')],['Esc',t('kCerrar')],
+    ['D','MP3'],['W','WAV (Descarga Pro)'],['P','MP4'],['L',t('meGusta')],['S',t('seguir')],['A',t('soloAudio')],['Q',t('calidad')],['U',t('cola')],['Shift + P',t('guardarEnPl')],['H',t('compartir')],['Y',t('letraB')],['R','Temas del set'],['E',t('ecualizador')],
     ['/',t('buscarBtn')],[',',t('ajustes')],['Shift + D',t('descargas')],['Shift + W','Ventana nueva'],['Shift + B',t('menu')],['Tab + ← →',t('pasaVen')],['Shift + 1…9',t('inicio')+', '+t('likes')+'…'],['.',t('masOpciones')]];
   abrirMenu(`<p class="ojo">${t('atajos')}</p><div class="ayuda">`+f.map(r=>`<kbd>${r[0]}</kbd><span>${r[1].replace(/ \([A-Z]\)$/,'')}</span>`).join('')+'</div>',x,y);
 }
@@ -3477,7 +3477,7 @@ const sinMod=(e,k,x)=>!e.shiftKey&&k===x, conShift=(e,x)=>e.shiftKey&&e.code===x
 const ATAJOS=[
   {tecla:'D',ok:(e,k)=>sinMod(e,k,'d'),tar:'[data-dl="mp3"]',rep:'#mmp3,#msc'},
   {tecla:'W',ok:(e,k)=>sinMod(e,k,'w'),tar:'[data-dp]',rep:'#mdp'},
-  {tecla:'V',ok:(e,k)=>sinMod(e,k,'v'),tar:'[data-dl="mp4"]',rep:'#mmp4'},
+  {tecla:'P',ok:(e,k)=>sinMod(e,k,'p'),tar:'[data-dl="mp4"]',rep:'#mmp4'},
   {tecla:'L',ok:(e,k)=>sinMod(e,k,'l'),tar:'[data-like]',rep:'#mlike'},
   {tecla:'S',ok:(e,k)=>sinMod(e,k,'s'),tar:'[data-seguir]',rep:'#mseg'},
   {tecla:'.',ok:(e,k)=>k==='.',tar:'[data-more]'},
@@ -3495,7 +3495,7 @@ const ATAJOS=[
   {tecla:'F',rep:'#vFull,#cFull'},{tecla:'T',rep:'#vTeatro,#mgrande'},
   {tecla:'?',ok:(e,k)=>k==='?',rep:'#vAyuda'},
   {tecla:'K',rep:'#cPlay,#mplay'},{tecla:'M',rep:'#cVol'},
-  {tecla:'P',rep:'#rPlato'},{tecla:'B',rep:'#mprev'},{tecla:'N',rep:'#msig'},{tecla:'Esc',rep:'#mx'},
+  {tecla:'V',rep:'#rPlato'},{tecla:'B',rep:'#mprev'},{tecla:'N',rep:'#msig'},{tecla:'Esc',rep:'#mx'},
   {tecla:'/',glob:'#q,#f .go'},
   {tecla:',',ok:(e,k)=>k===',',glob:'#bAjustes'},
   {tecla:'Shift + D',ok:e=>conShift(e,'KeyD'),glob:'#tgl'},
@@ -3793,7 +3793,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24-arpeggio';
+const VERSION='2026.12.24-teclas';
 async function revisarVersion(){
   let v=null,red=true;try{const r=await fetch('/api/version',{cache:'no-store'});if(r.ok)v=(await r.json()).version;}catch(_){red=false;}
   sinMac=!red;avisoRed();
