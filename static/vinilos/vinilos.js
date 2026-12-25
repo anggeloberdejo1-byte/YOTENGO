@@ -345,7 +345,7 @@ function etiqueta(d, T) {
   g.fillStyle = fo; g.fillRect(0, 0, T, T); g.fillStyle = ti; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   if (d.num) { g.font = `${T * .272}px ${F1}`; if ('letterSpacing' in g) g.letterSpacing = -T * .012 + 'px'; g.fillText(d.num.padStart(3, '0'), m - T * .006, T * .378); }
   else {                                              // nombre: lo más grande que entre, en una, dos o tres líneas
-    const p = d.nombre.split(/\s+/), W = T * .66, H = T * .27; let mejor = null; g.font = `100px ${F1}`; if ('letterSpacing' in g) g.letterSpacing = '-4px';
+    const p = d.nombre.replace(/ · (?=\S+$)/, ' ').split(/\s+/), W = T * .66, H = T * .27; let mejor = null; g.font = `100px ${F1}`; if ('letterSpacing' in g) g.letterSpacing = '-4px';
     const anc = s => g.measureText(s).width, parte = (n) => { let r = null; const va = (i, q, ac) => { if (q === 1) { const l = [...ac, p.slice(i).join(' ')], w = Math.max(...l.map(anc)); if (!r || w < r.w) r = { w, l }; return; } for (let j = i + 1; j <= p.length - q + 1; j++) va(j, q - 1, [...ac, p.slice(i, j).join(' ')]); }; va(0, n, []); return r; };
     for (let n = 1; n <= Math.min(3, p.length); n++) { const r = p.length > 9 ? { w: anc(d.nombre) / n * 1.15, l: [0, 1, 2].slice(0, n).map(k => p.slice(Math.floor(k * p.length / n), Math.floor((k + 1) * p.length / n)).join(' ')) } : parte(n), s = Math.min(W / r.w * 100, H / (n * .92), T * .2); if (!mejor || s > mejor.s) mejor = { s, l: r.l }; }
     g.font = `${mejor.s}px ${F1}`; if ('letterSpacing' in g) g.letterSpacing = -mejor.s * .04 + 'px'; const y = T * .265 - (mejor.l.length - 1) * mejor.s * .46 + mejor.s * .32; mejor.l.forEach((x, i) => g.fillText(x, m, y + i * mejor.s * .92, T * .74));
@@ -547,7 +547,7 @@ class Plato {
 <header class="td-cab" data-e="cab"><button type="button" class="td-boton" data-e="pared">${svg(IC.pared, 20)}<span></span></button><button type="button" class="td-lis" data-e="lista" aria-haspopup="dialog" aria-expanded="false" aria-controls="tdLista"><span><strong data-e="nom"></strong><small data-e="cuan"></small></span>${svg('<path d="m6 9.5 6 6 6-6"/>', 20)}</button></header><button type="button" class="td-boton td-video" data-e="video">${svg(IC.video, 20)}<span></span></button>
 <div class="td-col" data-e="col"><div class="td-med"><button type="button" class="td-vec" data-e="prev"><b></b></button><h1 class="td-tit" data-e="tit"></h1><p class="td-art" data-e="art"></p><button type="button" class="td-vec" data-e="sig"><b></b><i></i></button></div>
 <div class="td-pie"><canvas class="td-onda" data-e="onda"></canvas><div class="td-t"><b data-e="t0">0:00</b><span data-e="t1"></span><button type="button" data-e="luego"><b></b> <i></i></button></div>
-<div class="td-bot">${met('ant', 'td-ch', 'chico', IC.ant, 22)}${met('play', 'td-play', 'boton', IC.play, 30)}${met('post', 'td-ch', 'chico', IC.post, 22)}<button type="button" class="td-ic" data-e="gusta" aria-pressed="false"></button><button type="button" class="td-ic td-crudo" data-e="crudo" aria-pressed="true">${svg(IC.crudo, 22)}</button><button type="button" class="td-ic" data-e="mas" aria-haspopup="menu">${lleno(IC.mas, 22)}</button></div></div></div>
+<div class="td-bot">${met('ant', 'td-ch', 'chico', IC.ant, 22)}${met('play', 'td-play', 'boton', IC.play, 30)}${met('post', 'td-ch', 'chico', IC.post, 22)}<button type="button" class="td-ic" data-e="orden"></button><button type="button" class="td-ic" data-e="gusta" aria-pressed="false"></button><button type="button" class="td-ic td-crudo" data-e="crudo" aria-pressed="true">${svg(IC.crudo, 22)}</button><button type="button" class="td-ic" data-e="mas" aria-haspopup="menu">${lleno(IC.mas, 22)}</button></div></div></div>
 <div class="td-aviso" data-e="aviso" role="alert" hidden><p></p><button type="button" class="td-boton"></button></div>`;
     document.body.append(s); this.e = {}; s.querySelectorAll('[data-e]').forEach(x => { this.e[x.dataset.e] = x; });
     this.lis = new Lista(this); this.T = new Mecanica(); this.i = 0; this.seg = 0; this.sel = null; this.brillo = 0; this.estrobo = 0; this.nc = 0; this.abierto = false; this.viene = false;
@@ -567,7 +567,7 @@ class Plato {
     const c = e.col.style, b = e.cab.style, s = getComputedStyle(this.el), ar = parseFloat(s.paddingTop) || 0, ab = parseFloat(s.paddingBottom) || 0;
     if (m.ancho) { const y = m.bajo ? 14 : 28; m.iz = m.bajo ? 26 : 48; m.w = m.col - m.iz; b.left = m.iz - 13 + 'px'; c.left = m.iz + 'px'; b.width = m.w + 13 + 'px'; b.top = y + ar + 'px'; e.video.style.top = y + ar + 'px'; c.top = y + ar + 52 + 'px'; c.bottom = (m.bajo ? 16 : 34) + ab + 'px'; }
     else { m.w = Math.min(W - 44, 640); b.left = '10px'; b.width = W - 74 + 'px'; b.top = e.video.style.top = 10 + ar + 'px'; c.left = Math.max(22, (W - m.w) / 2) + 'px'; c.top = m.abajo + 14 + 'px'; c.bottom = 18 + ab + 'px'; }
-    c.width = m.w + 'px'; this.el.style.setProperty('--mm', (m.bajo ? 2.45 : m.pie < 290 ? 2.6 : Math.max(2.6, Math.min(3.5, k, m.w / 101))) + 'px'); this.el.style.setProperty('--td-onda', m.pie < 290 ? '32px' : '38px');
+    c.width = m.w + 'px'; this.el.style.setProperty('--mm', (m.bajo ? 2.45 : !m.ancho ? Math.max(2.4, Math.min(m.pie < 290 ? 2.6 : 3.5, k, (m.w - 184) / 56.4)) : Math.max(2.6, Math.min(3.5, k, m.w / 101))) + 'px'); this.el.style.setProperty('--td-onda', m.pie < 290 ? '32px' : '38px');
     this.el.classList.toggle('td-chico', !m.ancho); this.el.classList.toggle('td-bajo', m.bajo); this.sucio = true; if (this.lis.on) this.lis.mide();
   }
   /* ---- el disco ---- */
@@ -593,12 +593,12 @@ class Plato {
     return true;
   }
   cambio() {
-    const antes = this.d, sola = this.seg > (this.c ? this.c.d - 3 : 1e9), tr = tramo(); this.v = enModal; this.ci = cola.i; this.q = cola.items; this.qn = cola.items.length; if (!tr) return;
+    const antes = this.d, misma = this.v === enModal, sola = this.seg > (this.c ? this.c.d - 3 : 1e9), tr = tramo(); this.v = enModal; this.ci = cola.i; this.q = cola.items; this.qn = cola.items.length; if (!tr) return;
     if (this.abierto && esPeli(enModal) && !/^(sc|loc):/.test(enModal.id)) { this.aReproductor('no'); return; }   // una película en la lista: se ve en el reproductor
     const i = cola.i - tr.k0, otro = !antes || antes.clave !== tr.clave;
-    if (!this.obj || this.obj.v !== enModal) this.obj = { v: enModal, seg: reanudarEn(enModal) || 0, hasta: performance.now() + 9000 };
+    if (!this.obj || this.obj.v !== enModal) this.obj = { v: enModal, seg: misma ? M().currentTime || 0 : reanudarEn(enModal) || 0, hasta: performance.now() + (misma ? 60 : 9000) };
     if (this.vuelo && this.vuelo.fin) return;          // ya viene otro disco en camino: al llegar mira cuál toca
-    if (otro && antes && this.abierto && !this.vuelo) {
+    if (otro && antes && !misma && this.abierto && !this.vuelo) {
       /* el lado se acabó solo: la aguja da un par de vueltas en el surco final antes de cambiar el disco */
       if (sola && this.son.en && this.T.toca && this.suena && M().paused && !document.hidden && !calma.matches && performance.now() - (this.tVec || -1e9) > 1500) { this.fin = { t0: performance.now(), r: radioDe(this.u()), lado: true }; this.esperaAguja(11000); return; }
       this.fin = null; this.siguienteDisco(); return;
@@ -611,7 +611,7 @@ class Plato {
   /* ---- textos ---- */
   idioma() {
     const e = this.e, x = (el, k) => { el.setAttribute('aria-label', t(k)); el.title = t(k); }; this.el.setAttribute('aria-label', t('vnTocadiscos'));
-    e.pared.lastElementChild.textContent = t('vnPared'); e.video.lastElementChild.textContent = t('video'); x(e.pared, 'vnVolverPared'); x(e.video, 'vnVerVideo'); x(e.ant, 'anteriorT'); x(e.post, 'siguienteT'); x(e.play, 'vnArrancar'); x(e.mas, 'masOpciones'); x(e.crudo, 'vnSonido'); this.pintaCrudo(); e.lista.title = t('vnVerLista'); e.tira.setAttribute('aria-label', t('vnBrazo'));
+    e.pared.lastElementChild.textContent = t('vnPared'); e.video.lastElementChild.textContent = t('video'); x(e.pared, 'vnVolverPared'); x(e.video, 'vnVerVideo'); x(e.ant, 'anteriorT'); x(e.post, 'siguienteT'); x(e.play, 'vnArrancar'); x(e.mas, 'masOpciones'); x(e.crudo, 'vnSonido'); this.pintaCrudo(); this.pintaOrden(); e.lista.title = t('vnVerLista'); e.tira.setAttribute('aria-label', t('vnBrazo'));
     const [p, b] = e.aviso.children; p.textContent = t('noReprod'); b.textContent = t('reintentar');
   }
   textos() {
@@ -639,6 +639,10 @@ class Plato {
     let pr = null; const busca = () => pr ||= this.quien(c, v, q).then(r => { a.href = enlaceCanal(...r); return r; }); a.onpointerenter = a.onfocus = busca; clearTimeout(this.tArt); this.tArt = setTimeout(() => { if (this.abierto && a.isConnected) busca(); }, 900);
     a.onclick = async ev => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return; ev.preventDefault(); ev.stopPropagation(); const r = await Promise.race([busca(), new Promise(s => setTimeout(s, 500, q))]); if (this.abierto) this.cierra(() => canal(...r)); }; p.replaceChildren(a);
   }
+  /* en orden, la misma canción otra vez, o aleatorio: el mismo botón del reproductor */
+  pintaOrden() { const b = this.e.orden, [k, ic] = MODOS_COLA[modoCola]; b.innerHTML = svg(ic, 22); b.classList.toggle('on', modoCola !== 'normal'); b.title = t(k); b.setAttribute('aria-label', t(k)); }
+  /* la canción empieza de nuevo: la aguja se levanta y vuelve al principio de su surco */
+  otraVez() { if (!this.abierto) return; this.obj = null; this.fin = null; this.T.alto = Math.max(this.T.alto, .6); this.sucio = true; }
   pintaCrudo() { this.e.crudo.setAttribute('aria-pressed', this.son.en); }
   gusta() { if (!enModal) return; const g = st.likes.has(enModal.id), b = this.e.gusta; if (this.g0 === g + enModal.id) return; this.g0 = g + enModal.id; b.innerHTML = corazon(g, 22); b.setAttribute('aria-pressed', g); b.title = t(g ? 'teGusta' : 'meGusta'); b.setAttribute('aria-label', t('meGusta')); }
   /* la onda de la canción, con los mismos colores del reproductor */
@@ -703,7 +707,7 @@ class Plato {
     // la onda: otro minuto de la misma canción
     const on = e.onda, io = ev => { if (!this.c) return; const r = on.getBoundingClientRect(); oa = Math.min(.999, Math.max(0, (ev.clientX - r.left) / r.width)) * this.c.d; this.obj = { v: enModal, seg: oa, hasta: performance.now() + 4000 }; this.seg = oa; this.sucio = true; };
     on.addEventListener('pointerdown', ev => { if (oa != null || ev.button || this.vuelo) return; io(ev); sigue(on, ev, io, () => { const x = oa; oa = null; if (x != null) irA(x); }); });
-    e.lista.onclick = () => this.lis.alterna(e.lista.matches(':focus-visible')); e.play.onclick = () => this.play(); e.ant.onclick = () => this.vecina(-1); e.prev.onclick = () => { if (cola.i > 0) { this.viaje = true; this.obj = null; tocarIndice(cola.i - 1); } }; e.post.onclick = e.sig.onclick = e.luego.onclick = () => this.vecina(1);
+    e.lista.onclick = () => this.lis.alterna(e.lista.matches(':focus-visible')); e.play.onclick = () => this.play(); e.ant.onclick = () => this.vecina(-1); e.prev.onclick = () => { if (cola.i > 0) { this.viaje = true; this.obj = null; tocarIndice(cola.i - 1); } }; e.post.onclick = e.sig.onclick = e.luego.onclick = () => this.vecina(1); e.orden.onclick = otroOrden;
     e.pared.onclick = () => this.cierra(vista === 'vinilos' ? null : () => ir('vinilos')); e.video.onclick = () => this.aReproductor(); e.gusta.onclick = () => like(enModal); e.crudo.onclick = () => { this.son.cambia(); this.pintaCrudo(); toast(t(this.son.en ? 'vnSonidoSi' : 'vnSonidoNo')); }; e.mas.onclick = ev => { ev.stopPropagation(); if ($('#menu')) cerrarMenu(); else this.menu(ev); }; e.aviso.lastElementChild.onclick = () => $('#reintentar').click();
   }
   agarra() { this.finRampa(); this.fin = null; this.ret = null; this.obj = null; this.sonaba = this.suena; for (const x of this.els()) x.pause(); this.T.mano = !arguments[0]; this.T.brazoMano = !!arguments[0]; this.el.classList.add('td-mano'); this.i0m = this.i; if (this.T.mano) this.son.toma(this.c, this.seg, M().playbackRate); }
@@ -911,7 +915,7 @@ class Lista {
   }
   /* cambió la canción: se corre la marca; si cambió el disco, se escribe la hoja nueva */
   alCambiar() {
-    if (!this.on) return; const d = this.d, v = cola.items[cola.i]; if (this.tab === 'disco' && (!d || d.k0 != null || v?.pl !== d.id)) { clearTimeout(this.ta); this.ta = setTimeout(() => this.on && this.tab === 'disco' && this.pinta(), 40); return; }
+    if (!this.on) return; const d = this.d, v = cola.items[cola.i]; if (this.tab === 'disco' && (!d || d.k0 != null || v?.pl !== d.id || cola.pls?.[v.pl]?.m)) { clearTimeout(this.ta); this.ta = setTimeout(() => this.on && this.tab === 'disco' && this.pinta(), 40); return; }
     if (!d) { for (const b of this.cu.querySelectorAll('.tl-lomo')) b.dataset.tlid === v?.pl ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); return; }
     const a = this.actual(d); if (a === this.act) return; const cam = (k, si) => { const b = this.cu.querySelector(`[data-k="${k}"]`); if (b) b.parentElement.outerHTML = this.fila(d.vs[k], k, si); }; const fo = this.cu.contains(document.activeElement) ? document.activeElement.dataset.k : null, viejo = this.act; this.act = a; if (viejo >= 0) cam(viejo, false); if (a >= 0) cam(a, true); if (fo != null) this.cu.querySelector(`[data-k="${fo}"]`)?.focus({ preventScroll: true });
   }
@@ -1025,7 +1029,7 @@ class Pared {
       if (i == null) { if (g && (l == null || Math.floor(g.i / por) === l)) { ini = g.i; s = g.s; } else ini = (l || 0) * por; }
       const r = $('#main').getBoundingClientRect(), v = vs[ini]; if (s) entrarEn = { id: v.id, seg: s, t: Date.now() }; const desde = this.viva && !sue && d.x != null ? { x: d.x + r.left, y: d.y + r.top, R: d.R, giro: d.giro, luz: this.luz(d.x, d.y, d.R), nuevo: true } : { ...(API.mini() || {}), nuevo: true };
       for (const c of d.c) { if (!c[1]) continue; const n = d.c.indexOf(c), id = vs[n]?.id; if (id && !ondas.has(id)) ondas.set(id, { e: Float32Array.from(bytes(c[1]), x => x / 255) }); }
-      apunta(true); tocarLista(vs, ini, false, { id: d.id, nombre: d.nombre, plato: true }); if (cola.items[cola.i]?.pl !== d.id) return; this.sel = k; API.abre(desde.R ? { ...desde, vuelta } : null, true); this.on = k; this.estado();
+      apunta(true); enOrden(); tocarLista(vs, ini, false, { id: d.id, nombre: d.nombre, plato: true }); if (cola.items[cola.i]?.pl !== d.id) return; this.sel = k; API.abre(desde.R ? { ...desde, vuelta } : null, true); this.on = k; this.estado();
     } finally { this.yendo = false; }
   }
   /* ---- medidas: los discos se dibujan justo donde están sus botones ---- */
@@ -1091,6 +1095,7 @@ const API = {
     if (esPeli(enModal) && !/^(sc|loc):/.test(enModal.id)) return false; try { arma(); if (!conLetras) letras().then(() => { conLetras = true; if (TD.abierto) { TD.imprime(); TD.textos(); } }); TD.abre(desde); } catch (e) { falla(e); if (TD) { TD.el.hidden = true; TD.abierto = false; } document.body.classList.remove('con-plato'); $('#modal').inert = false; return false; } return true;
   },
   cierra(l) { TD && TD.cierra(l); },
+  orden() { TD && TD.pintaOrden(); }, otraVez() { TD && TD.otraVez(); },
   /* T: del chiquito al reproductor normal, con video o solo audio, como lo tenía antes del plato (al vinilo se va con P) */
   normal() { if (TD && TD.viene && enModal) TD.comoAntes(); },
   suelta() { apunta(true); TD && TD.suelta(); },
@@ -1098,7 +1103,7 @@ const API = {
   atras(ev) { const p = ev.state && ev.state.plato; if (TD && TD.abierto && !p) { TD.alVolver(); return true; } if (p && !this.abierto && enModal) { this.abre(this.mini()); return true; } return false; },
   tecla(ev) { if (TD && TD.abierto) return TD.tecla(ev); const f = document.activeElement; if (enModal && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key.toLowerCase() === 'v' && !$('#menu') && !$('#mAjustes').classList.contains('on') && !$('#mDlg').classList.contains('on') && !(f && (/^(input|textarea|select)$/i.test(f.tagName) || f.isContentEditable)) && !(esPeli(enModal) && !/^(sc|loc):/.test(enModal.id))) { ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) this.abre(this.mini()); return true; } return false; },
   /* "Poner en el plato" desde la página de una playlist */
-  async lista(id, nombre, vs) { const g = Pared.prototype.marca({ id }, vs) || { i: 0, s: 0 }; if (g.s) entrarEn = { id: vs[g.i].id, seg: g.s, t: Date.now() }; const vuelta = conFoco(), c = $('#main .cabpl .portada'), r = c && c.getBoundingClientRect(), v = r && r.bottom > 90 && r.top < innerHeight; tocarLista(vs, g.i, false, { id, nombre, plato: true });
+  async lista(id, nombre, vs) { const g = Pared.prototype.marca({ id }, vs) || { i: 0, s: 0 }; if (g.s) entrarEn = { id: vs[g.i].id, seg: g.s, t: Date.now() }; const vuelta = conFoco(), c = $('#main .cabpl .portada'), r = c && c.getBoundingClientRect(), v = r && r.bottom > 90 && r.top < innerHeight; enOrden(); tocarLista(vs, g.i, false, { id, nombre, plato: true });
     if (cola.items[cola.i]?.pl === id) this.abre(v ? { x: r.left + r.width / 2, y: r.top + r.height / 2, R: r.height * .44, giro: 0, luz: LUZ, nuevo: true, vuelta } : null, true); }
 };
 for (const x of [P(), A()]) { x.addEventListener('timeupdate', () => { if (!x.paused) apunta(false); }); x.addEventListener('pause', () => apunta(true)); x.addEventListener('playing', () => { traePiezas(); alista(); }, { once: true }); }

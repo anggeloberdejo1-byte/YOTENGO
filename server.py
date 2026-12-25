@@ -75,7 +75,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.24.21-limpio"   # debe coincidir con la de la página
+VERSION = "2026.12.25.23-delado"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -643,8 +643,8 @@ def _busquedas_suyas(consultas, n=6):
     return fijas + varias + random.sample(faltan, min(max(0, n - len(fijas) - len(varias)), len(faltan)))
 
 
-def _estantes_propios(canales):
-    """Estantes hechos solo con lo suyo (lo que escucha, Me gusta y playlists): salen al instante, sin preguntarle a YouTube."""
+def _lo_suyo():
+    """Todas sus canciones (historial, Me gusta, playlists y lo que ha puesto), sin repetir: (fichas, veces, peso, oidas, sirve)."""
     ocultos, fichas = set(perfil["ocultos"]), {}
     malos = ("[deleted", "[private", "video eliminado", "video privado", "deleted video", "private video")
     sirve = lambda v: v.get("id") and v["id"] not in ocultos and v.get("miniatura") and not (v.get("titulo") or "").lower().startswith(malos)
@@ -666,6 +666,15 @@ def _estantes_propios(canales):
                  "duracion": (perfil["vistos"].get(vid) or [0, None])[1], "miniatura": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"}
             if sirve(v):
                 fichas[vid] = v
+    return fichas, veces, peso, oidas, sirve
+
+
+_sin_topic = lambda c: re.sub(r"\s*-\s*topic$", "", c or "", flags=re.I).strip()
+
+
+def _estantes_propios(canales, suyo):
+    """Estantes hechos solo con lo suyo (lo que escucha, Me gusta y playlists): salen al instante, sin preguntarle a YouTube."""
+    ocultos, (fichas, veces, peso, oidas, sirve) = set(perfil["ocultos"]), suyo
     azar = lambda l, n: random.sample(l, min(n, len(l)))
     out = {}
     out["masoidas"] = [("", [fichas[k] for k in sorted(veces, key=lambda k: -peso[k]) if veces[k] > 1 and k in fichas][:30])]
@@ -674,8 +683,8 @@ def _estantes_propios(canales):
     por_canal = defaultdict(list)
     for v in fichas.values():
         if v.get("canal"):
-            por_canal[re.sub(r"\s*-\s*topic$", "", v["canal"], flags=re.I).strip()].append(v)
-    suyos = [c for c in dict.fromkeys(re.sub(r"\s*-\s*topic$", "", c, flags=re.I).strip() for c in canales) if len(por_canal.get(c, ())) >= 8]
+            por_canal[_sin_topic(v["canal"])].append(v)
+    suyos = [c for c in dict.fromkeys(map(_sin_topic, canales)) if len(por_canal.get(c, ())) >= 8]
     out["canal"] = [(c, azar(por_canal[c], 24)) for c in suyos[:1] + azar(suyos[1:16], 2)]
     # canciones de sus playlists que hace rato no pone; primero las de artistas que sí escucha
     conocidos = set(list(canales)[:120])
@@ -688,10 +697,55 @@ def _estantes_propios(canales):
     return out
 
 
+def _mas_portadas(canales, suyo, ya):
+    """Más portadas para pasar en la primera página del Inicio: unas de cada playlist, de cada artista que escucha, lo que bajó,
+    lo que repite, lo que oyó y lo que hace rato no suena. Todo suyo y al instante; «ya» son las que están en los estantes."""
+    fichas, veces, peso, oidas, sirve = suyo
+    ya, grupos = set(ya), []
+    revuelto = lambda l: random.sample(l, len(l))
+
+    def grupo(clave, param, lista, n):
+        vs = []
+        for v in lista:
+            if len(vs) >= n:
+                break
+            if v["id"] not in ya and v["id"] in fichas:
+                ya.add(v["id"]); vs.append(fichas[v["id"]])
+        if vs:
+            grupos.append({"clave": clave, "param": param, "videos": vs})
+
+    grupo("masoidas", "", [fichas[k] for k in sorted(veces, key=lambda k: -peso[k]) if veces[k] > 1 and k in fichas], 30)
+    por_canal = defaultdict(list)
+    for v in fichas.values():
+        if v.get("canal"):
+            por_canal[_sin_topic(v["canal"])].append(v)
+    # un afiche por artista, con la foto de lo que más le ha puesto; primero los que más escucha
+    enlaces = {s["nombre"]: s.get("canal_url") for s in perfil["siguiendo"]}
+    artistas = []
+    for c in dict.fromkeys(map(_sin_topic, canales)):
+        vs = por_canal.get(c, ())
+        if len(vs) < 4 or NO_MUSICA.search(c):
+            continue
+        orden = sorted(revuelto(vs), key=lambda v: -peso.get(v["id"], 0))
+        artistas.append({"nombre": c, "url": enlaces.get(c) or next((v["canal_url"] for v in orden if v.get("canal_url")), None),
+                         "vid": orden[0]["id"], "total": len(vs), "fotos": [v["miniatura"] for v in orden[:3]]})
+        if len(artistas) <= 24:
+            grupo("canal", c, orden, 5)
+        if len(artistas) >= 36:
+            break
+    grupo("descargas", "", revuelto([fichas[i] for i in dict.fromkeys(e.get("id") for e in reversed(perfil["eventos"]) if e["tipo"] == "descarga") if i in fichas][:160]), 40)
+    grupo("historial", "", revuelto(perfil["historial"]), 40)
+    for pl in revuelto(perfil["playlists"]):
+        grupo("lista", pl["nombre"], revuelto([v for v in pl["videos"] if sirve(v)]), 5)
+    grupo("olvidadas", "", revuelto([v for v in fichas.values() if v["id"] not in oidas and v.get("canal")]), 40)
+    return {"grupos": grupos, "artistas": artistas}
+
+
 def armar_inicio():
     consultas, canales, palabras = intereses()
     excluir = set(perfil["descargados"]) | set(perfil["ocultos"])
-    propios = _estantes_propios(canales)
+    suyo = _lo_suyo()
+    propios = _estantes_propios(canales, suyo)
     tareas = []  # (clave_titulo, parametro, funcion)
 
     seguidos = perfil["siguiendo"][:6]
@@ -770,7 +824,11 @@ def armar_inicio():
             break
 
     chips = list(dict.fromkeys(_busquedas_suyas(consultas, 9) + [s["nombre"] for s in seguidos[:3]] + random.sample(SEMILLAS, 4)))[:14]
-    return {"destacado": destacado, "estantes": estantes, "chips": chips}
+    try:
+        mas = _mas_portadas(canales, suyo, vistos)
+    except Exception:                    # son un extra: si algo raro hay en el perfil, el Inicio sale igual
+        mas = {"grupos": [], "artistas": []}
+    return {"destacado": destacado, "estantes": estantes, "chips": chips, "mas": mas}
 
 
 # ------------------------------------------------------------------ descargas
@@ -2898,13 +2956,41 @@ def adivinar_cancion(titulo, canal):
 def lrclib(ruta, **params):
     url = "https://lrclib.net/api/" + ruta + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "YOTENGO (uso personal)"})
-    try:
-        with urllib.request.urlopen(req, timeout=8) as r:
-            return json.loads(r.read().decode("utf-8", "ignore"))
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise
+    for espera in (1.2, 2.5, 4, None):
+        try:
+            with urllib.request.urlopen(req, timeout=8) as r:
+                return json.loads(r.read().decode("utf-8", "ignore"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if e.code != 429 or espera is None:
+                raise
+            time.sleep(espera)                         # 'demasiadas preguntas seguidas': se espera y se repite
+
+
+def _al_reves(titulo):
+    """Muchos videos se llaman 'Canción - Artista'. El otro orden posible: (artista, canción), o None."""
+    t = re.sub(r"\s*\|.*$", "", BASURA_TITULO.sub("", titulo or ""))
+    p = [re.sub(r"\s*[\(\[][^)\]]*[\)\]]?", "", x).strip(" -–—") for x in re.split(r"\s+[-–—]\s+", t)]
+    if len(p) < 2 or not p[0] or not p[1]:
+        return None
+    return re.split(r",|&|\s+(?:x|ft\.?|feat\.?)\s+", p[1], flags=re.I)[0].strip(), re.sub(r"^\d{1,2}\s*[.)]\s*", "", p[0])
+
+
+_SOBRA_TIT = re.compile(r"\b(official|oficial|music|musica|video|videoclip|clip|clipe|audio|lyrics?|letras?|hd|hq|4k|full|feat|ft|prod|"
+                        r"subtitulad[oa]|traducid[oa]|visuali[sz]er|remaster\w*|19\d\d|20\d\d)\b")
+
+
+def _cuadra(c, titulo, canal):
+    """0 a 3: el título del video trae el nombre de la canción Y el del artista, en el orden que sea (o el artista es el canal)."""
+    tit = [w for w in _SOBRA_TIT.sub(" ", " ".join(_palabras(titulo))).split()]
+    can, art = _palabras(c.get("trackName", "")), [w for w in _palabras(c.get("artistName", "")) if w not in VACIAS]
+    if not tit or not can or not art or not set(can) <= set(tit):
+        return 0
+    en = sum(w in tit or w in _palabras(canal) for w in art) / len(art)
+    peso = [w for w in tit if w not in VACIAS] or tit
+    cubre = sum(w in can or w in art for w in peso) / len(peso)
+    return .8 + 1.2 * cubre + en if en >= .5 and cubre >= .7 else 0
 
 
 def lineas_lrc(texto):
@@ -3050,7 +3136,7 @@ def api_letra(vid):
     info = hit[1] if hit else {}
     ya = cache_letra.get(vid)
     # 'No encontré' no se guarda para siempre: se vuelve a buscar si ahora se sabe más del video o pasó un rato.
-    if ya and (ya.get("encontrada") or (time.time() - ya.get("_t", 0) < 600 and (ya.get("_info") or not info))):
+    if ya and (ya.get("encontrada") and not (ya.get("_floja") and time.time() - ya["_t"] > 20) or (time.time() - ya.get("_t", 0) < 600 and (ya.get("_info") or not info))):
         return jsonify(ya)
     artista, cancion = (info.get("artist"), info.get("track")) if info.get("track") else adivinar_cancion(titulo, canal)
     if not dur:
@@ -3060,37 +3146,56 @@ def api_letra(vid):
     if info.get("title"):
         otros.append(adivinar_cancion(info["title"], canal)[1])   # el nombre del video, por si la tienda lo escribió mal
     nombres = _variantes(cancion, otros)
-    res, fuente, nota_v = None, "LRCLIB", None
+    res, fuente, nota_v, floja = None, "LRCLIB", None, False
+    nombre_v = info.get("title") or titulo
+    rev = _al_reves(nombre_v)                          # 'Canción - Artista': se prueba también en ese orden
+    vers = _versiones(nombre_v)
 
-    def puntos(c, nombre, con_artista=True):
-        p_ = sim(c.get("trackName", ""), nombre) * 2 + (sim(c.get("artistName", ""), artista or "") if con_artista else 0)
+    def puntos(c, nombre):
+        p_ = sim(c.get("trackName", ""), nombre) * 2 + sim(c.get("artistName", ""), artista or "")
+        if rev and sim(c.get("artistName", ""), rev[0]) >= .5 and sim(c.get("trackName", ""), rev[1]) >= .6:
+            p_ = max(p_, sim(c.get("trackName", ""), rev[1]) * 2 + sim(c.get("artistName", ""), rev[0]))
+        p_ = max(p_, _cuadra(c, nombre_v, canal))
         if dur and c.get("duration"):
             p_ -= min(abs(c["duration"] - dur) / 20, 2)
+        if _versiones(c.get("trackName", "")) != vers:     # 'Slowed', 'En vivo', 'Remix': la letra es la misma, los tiempos no
+            p_ -= .4
         return p_ + (0.3 if c.get("syncedLyrics") else 0)
     try:
-        # 1) LRCLIB: el nombre exacto y sus variantes
-        if a1:
-            for n_ in nombres[:4]:
-                params = {"artist_name": a1, "track_name": n_}
-                if dur:
-                    params["duration"] = int(dur)
-                res = lrclib("get", **params)
-                if res:
-                    break
-        # 2) LRCLIB: búsqueda abierta, del mismo artista
-        if not res:
-            mejor, pm = None, 0
-            for n_ in nombres[:3]:
-                cands = [c for c in (lrclib("search", q=f"{a1} {n_}".strip()) or []) if not c.get("instrumental")]
-                for c in cands:
-                    pc = puntos(c, n_)
+        # 1) LRCLIB: el nombre exacto y sus variantes, y con el título al revés. Se busca la que trae tiempos:
+        #    una que es solo texto se guarda por si no aparece nada mejor.
+        vistos_ = set()
+        for a_, n_ in [(a1, nombres[0] if nombres else "")] + ([rev] if rev else []) + [(a1, n_) for n_ in nombres[1:4]]:
+            k_ = tuple(" ".join(_palabras(x)) or (x or "").strip().lower() for x in (a_, n_))   # '(Sic)' es un nombre entero
+            if not all(k_) or k_ in vistos_:
+                continue
+            vistos_.add(k_)
+            params = {"artist_name": a_, "track_name": n_}
+            if dur:
+                params["duration"] = int(dur)
+            r_ = lrclib("get", **params)
+            if r_ and (r_.get("syncedLyrics") or r_.get("instrumental") or not res):
+                res = r_
+            if res and (res.get("syncedLyrics") or res.get("instrumental")):
+                break
+        # 2) LRCLIB: búsqueda abierta. El título completo trae los dos nombres, en cualquier orden.
+        if not res or not (res.get("syncedLyrics") or res.get("instrumental")):
+            mejor, pm, vistos_ = None, 0, set()
+            limpio = " ".join(_SOBRA_TIT.sub(" ", " ".join(_palabras(nombre_v))).split())
+            for q_, n_ in [(f"{a1} {n_}".strip(), n_) for n_ in nombres[:3]] + [(limpio, limpio)]:
+                k_ = frozenset(_palabras(q_))
+                if len(k_) < 2 or k_ in vistos_:
+                    continue
+                vistos_.add(k_)
+                for c in lrclib("search", q=q_) or []:
+                    pc = 0 if c.get("instrumental") or res and not c.get("syncedLyrics") else puntos(c, n_)
                     if pc > pm:
                         mejor, pm = c, pc
-                if pm >= 1.6:
+                if pm >= 1.6 and mejor.get("syncedLyrics"):
                     break
-            res = mejor if pm >= 1.6 else None
+            res = mejor if pm >= 1.6 else res
     except Exception:
-        res = None
+        floja = True                                   # no contestó: lo que se halle ahora no se guarda como definitivo
     # 3) YouTube Music
     if not res:
         try:
@@ -3099,7 +3204,7 @@ def api_letra(vid):
             y = None
         if y:
             res, fuente = {"artistName": artista, "trackName": cancion, "plainLyrics": y["plana"]}, \
-                (y["pie"] or "la web")
+                (re.sub(r"^\w+:\s*", "", y["pie"]) or "la web")
     # 4) La misma canción cantada por otro artista (boleros, clásicos, versiones): la letra es la misma.
     #    Puede haber canciones distintas con el mismo nombre: la Mac escucha la canción y elige la letra que suena.
     if not res:
@@ -3122,7 +3227,9 @@ def api_letra(vid):
                     continue
                 propia = next((c for c in cands if sim(c.get("artistName", ""), artista or "") >= 0.6), None)
                 if propia:                             # era del mismo artista, escrita de otra forma
-                    res = {"artistName": artista, "trackName": cancion, "plainLyrics": texto(propia)}
+                    misma = dur and abs((propia.get("duration") or 0) - dur) <= 3      # la misma grabación: sus tiempos valen
+                    res = {"artistName": artista, "trackName": cancion, "plainLyrics": texto(propia),
+                           "syncedLyrics": propia.get("syncedLyrics") if misma else None}
                     break
                 grupos = []                            # letras distintas = canciones distintas
                 for c in cands:
@@ -3157,7 +3264,7 @@ def api_letra(vid):
                "fuente": fuente}
         if nota_v:
             out["de_version"] = nota_v                 # se avisa: es la letra de la versión de otro artista
-    cache_letra[vid] = dict(out, _t=time.time(), _info=bool(info))
+    cache_letra[vid] = dict(out, _t=time.time(), _info=bool(info), _floja=floja and not out.get("sincronizada"))
     return jsonify(out)
 
 
@@ -3167,8 +3274,9 @@ def api_letra(vid):
 _tiempos, _tiempos_quiere = {}, {"vid": None}
 
 
-def _dichas_audio(vid):
-    """[(palabra, segundo)] de lo que se oye en la canción. None si esta computadora no puede."""
+def _escuchar(vid, idioma=None):
+    """Lo que se oye en la canción: ([(palabra, empieza, acaba)], audio). None si esta computadora no puede.
+    Una sola pasada y sin botar frases repetidas: aquí se compara con la letra, y los coros se repiten."""
     try:
         import mlx_whisper
         import numpy as np
@@ -3180,13 +3288,31 @@ def _dichas_audio(vid):
         audio = _audio_16k(tmp)
     finally:
         tmp.unlink(missing_ok=True)
+    op = {"path_or_hf_repo": MODELO_WHISPER, "condition_on_previous_text": False, "word_timestamps": True, "temperature": 0.0,
+          "compression_ratio_threshold": None, "logprob_threshold": None, "no_speech_threshold": None}
+    if idioma:
+        op["language"] = idioma
     with _candado_oido:
         if _tiempos_quiere["vid"] != vid:
             raise InterruptedError                     # ya pasó a otra canción
-        r = mlx_whisper.transcribe(audio.astype(np.float32) / 32768, path_or_hf_repo=MODELO_WHISPER,
-                                   condition_on_previous_text=False, word_timestamps=True)
-    return [(p, float(w["start"])) for sg in r.get("segments", []) if not _invento(sg, sg.get("text") or "")
-            for w in sg.get("words", []) for p in _palabras(w.get("word"))]
+        r = mlx_whisper.transcribe(audio.astype(np.float32) / 32768, **op)
+    oidas = [(p, float(w["start"]), float(w["end"])) for sg in r.get("segments", [])
+             for w in sg.get("words", []) for p in _cantadas(w.get("word"))]
+    return oidas, audio
+
+
+def _dichas_auto(vid):
+    """[(palabra, empieza, acaba)] de los subtítulos automáticos en el idioma que se canta: traen el segundo de cada palabra."""
+    info = info_video(vid)
+    autos = info.get("automatic_captions") or {}
+    lang = next((k for k in autos if k.endswith("-orig")), None) or (info.get("language") if info.get("language") in autos else None)
+    j3 = next((x for x in autos.get(lang) or [] if x.get("ext") == "json3"), None)
+    out = []
+    for e in json.loads(bajar_texto(j3["url"])).get("events", []) if j3 else []:
+        for g in e.get("segs") or []:
+            s = (e.get("tStartMs", 0) + g.get("tOffsetMs", 0)) / 1000
+            out += [(p, s, s + .3) for p in _cantadas(g.get("utf8", "").replace("\n", " "))]
+    return out
 
 
 def _dichas_subs(vid):
@@ -3203,74 +3329,278 @@ def _dichas_subs(vid):
     return None
 
 
-def _alinear(lineas, dichas, dur=None, de_subs=False):
-    """El segundo en que se canta cada línea (None = en este video no se canta). None entero si no hay seguridad."""
-    A = [(p, k, n) for k, l in enumerate(lineas) for n, p in enumerate(_palabras(l["texto"]))]
-    con_texto = len({k for _, k, _ in A})
-    if not dichas or not con_texto:
+# Muchas letras llegan solo como texto, sin el segundo de cada línea, y no pueden avanzar solas. La Mac escucha la
+# canción completa para orientarse (qué línea suena cerca de qué segundo) y después vuelve a oír cada pedazo sabiendo
+# lo que dice ahí: así caen en su sitio hasta los coros repetidos.
+_PISTAS_IDIOMA = {k: set(v.split()) for k, v in {
+    "es": "que el la los las de y en un una por con no mi tu se lo me te es como para mas pero soy yo del al si cuando porque todo hay",
+    "pt": "que o a os as de e em um uma por com nao meu minha voce eu pra ta ele ela mais mas do da no na se me te vou quando tudo hoje",
+    "en": "the and you i to a me my in it of is that on for be your we dont im with this all so what do when just like know",
+    "fr": "le la les de et je tu que pas un une mon ma dans est pour moi toi sur ce qui ne plus on nous avec des du mais",
+    "it": "che il la di e non un una per mi ti sei sono con come piu ma io tu le gli della nel se cosa quando",
+    "de": "ich und du die der das nicht ist mir mein ein zu in es wir mich dich auf mit so wie wenn"}.items()}
+
+
+def _cantadas(t):
+    """Las palabras de una línea de letra. Cuentan las de los paréntesis (coros), pero no los rótulos '[Coro]'."""
+    t = re.sub(r"[()\[\]]", " ", re.sub(r"^\s*\[[^\]]*\]\s*$", "", t or ""))
+    return _palabras(re.sub(r"['’´`]", "", t))
+
+
+def _idioma_letra(textos):
+    """El idioma según el texto: con una introducción larga, la Mac a veces oye otro. None = que lo decida ella."""
+    ws = [w for t in textos for w in _cantadas(t)]
+    p = sorted(((sum(w in s for w in ws), k) for k, s in _PISTAS_IDIOMA.items()), reverse=True)
+    return p[0][1] if len(ws) >= 25 and p[0][0] >= max(.12 * len(ws), 1.15 * p[1][0]) else None
+
+
+def _anclas(textos, oidas, dur):
+    """Empareja lo que se oye con la letra, en orden: ({línea: segundo}, {línea: palabras}, segundos por palabra, parte de
+    lo oído que es letra). Las líneas que la Mac no entendió se saltan donde hay un silencio en el que quepan."""
+    import numpy as np
+    A = [(p, k, n) for k, l in enumerate(textos) for n, p in enumerate(_cantadas(l))]
+    # cuatro palabras en el mismo instante no las canta nadie: ahí la Mac se quedó repitiendo una frase
+    mal = {q for j in range(len(oidas) - 3) if oidas[j + 3][1] - oidas[j][1] < .15 for q in range(j, j + 4)}
+    oidas = [x for j, x in enumerate(oidas) if j not in mal]
+    N, M = len(A), len(oidas)
+    if N < 6 or M < 6 or N * M > 4_000_000:
         return None
-    anclas = {}
-    for b in difflib.SequenceMatcher(None, [a[0] for a in A], [d[0] for d in dichas], autojunk=False).get_matching_blocks():
-        if b.size < 3:
+    ua, ub = sorted({a[0] for a in A}), sorted({b[0] for b in oidas})
+    P = np.full((len(ua), len(ub)), -.6, np.float32)       # cuánto se parecen: la Mac oye 'chota' donde dice 'xota'
+    for i, w in enumerate(ua):
+        for j, x in enumerate(ub):
+            if w == x:
+                P[i, j] = 1 if len(w) > 3 else .8
+            elif len(w) > 3 and len(x) > 3 and abs(len(w) - len(x)) < 4:
+                r = difflib.SequenceMatcher(None, w, x).ratio()
+                if r >= .7:
+                    P[i, j] = r - .25
+            elif min(len(w), len(x)) == 2 and w[0] == x[0] and max(len(w), len(x)) == 3:
+                P[i, j] = .1
+    ia, ib = {w: i for i, w in enumerate(ua)}, {w: i for i, w in enumerate(ub)}
+    S = P[np.array([ia[a[0]] for a in A])][:, np.array([ib[b[0]] for b in oidas])]
+    ini, fin = np.array([b[1] for b in oidas]), np.array([b[2] for b in oidas])
+    hueco = np.concatenate([[ini[0]], np.maximum(0, ini[1:] - fin[:-1]), [max(0, (dur or fin[-1]) - fin[-1])]])
+    ritmo = float(np.clip(np.median(np.diff(ini)), .16, .6))
+    idx = np.arange(N + 1)
+
+    def salta(col, h):
+        """Pasar palabras de la letra sin oírlas: barato si caben cantadas en ese silencio, caro si no."""
+        if h < 1.2:
+            v = np.maximum.accumulate(col + .42 * idx)
+            return v - .42 * idx, np.maximum.accumulate(np.where(col + .42 * idx >= v, idx, 0))
+        n = idx[:, None] - idx[None, :]
+        c = np.where(n >= 0, col[None, :] - .05 * n - .42 * np.maximum(0, n * ritmo * .6 - h) / ritmo
+                     - .12 * (np.sqrt(np.maximum(0, h - n * ritmo)) - math.sqrt(h)), -1e9)
+        de = c.argmax(1)
+        return c[idx, de], de
+    H, de = salta(np.where(idx == 0, 0., -1e9), hueco[0])
+    saltos, junta = [de], []
+    for j in range(1, M + 1):
+        diag = np.concatenate([[-1e9], H[:-1] + S[:, j - 1]])
+        junta.append(diag > H - .35)
+        H, de = salta(np.maximum(diag, H - .35), hueco[j])
+        saltos.append(de)
+    i, pares = N, []
+    for j in range(M, 0, -1):
+        i = int(saltos[j][i])
+        if junta[j - 1][i]:
+            i -= 1
+            if S[i, j - 1] > .3:
+                pares.append((i, j - 1))
+    cuantas, juntas, firmes = {}, defaultdict(list), {}
+    for _, k, _n in A:
+        cuantas[k] = cuantas.get(k, 0) + 1
+    for i, j in reversed(pares):
+        juntas[A[i][1]].append((A[i][2], oidas[j][1], oidas[j][2]))
+    for k, ms in juntas.items():
+        if len(ms) < max(min(cuantas[k], 3), .5 * cuantas[k]):
             continue
-        for z in range(b.size):
-            _, k, n = A[b.a + z]
-            if n <= 2 and k not in anclas:
-                anclas[k] = dichas[b.b + z][1] - .28 * n - lineas[k]["t"]
-    # una coincidencia sola engaña (coros repetidos): solo cuentan las que tienen vecinas con el mismo corrimiento
-    ks = sorted(anclas)
-    firmes = {}
-    for i, k in enumerate(ks):
-        cerca = [anclas[q] for q in ks[max(0, i - 4): i + 5] if abs(anclas[q] - anclas[k]) < 1.3]
-        if len(cerca) >= 4:
-            firmes[k] = statistics.median(cerca)
-    if len(firmes) < max(5, .3 * con_texto):
+        # cuándo empieza la línea según cada palabra reconocida (la primera a veces se estira sobre el silencio de antes)
+        e = [max(ms[0][1], ms[0][2] - .55) - ritmo * ms[0][0]] + [x - ritmo * p for p, x, _ in ms[1:4]]
+        firmes[k] = max(e[0], min(statistics.median(e), e[0] + 3)) if len(e) > 2 else e[0]
+    orden = []                                             # nunca para atrás
+    for k in sorted(firmes):
+        while orden and firmes[orden[-1]] > firmes[k] - .05:
+            orden.pop()
+        orden.append(k)
+    return {k: firmes[k] for k in orden}, cuantas, ritmo, len(pares) / M
+
+
+def _oir_pedazo(audio, ini, fin, textos, idioma):
+    """El modelo vuelve a oír ese pedazo (hasta 30 s) sabiendo el texto.
+    Por línea: (empieza, acaba su primera palabra, acaba la línea), o None."""
+    import mlx.core as mx
+    import numpy as np
+    from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
+    from mlx_whisper.timing import find_alignment
+    from mlx_whisper.tokenizer import get_tokenizer
+    from mlx_whisper.transcribe import ModelHolder
+    m = ModelHolder.get_model(MODELO_WHISPER, mx.float16)
+    tk = get_tokenizer(m.is_multilingual, num_languages=m.num_languages, language=idioma or "en", task="transcribe")
+    mel = log_mel_spectrogram(audio[int(ini * 16000): int(fin * 16000)].astype(np.float32) / 32768, n_mels=m.dims.n_mels)
+    fichas, desde = [], []
+    for t in textos:
+        desde.append(len(fichas))
+        fichas += tk.encode(" " + t.strip())
+    if len(fichas) > 430:                                  # más texto del que el modelo admite de una vez
+        return [None] * len(textos)
+    ws = find_alignment(m, tk, fichas, pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16), min(mel.shape[0], N_FRAMES))
+    pos, q = [], 0
+    for w in ws:
+        pos.append(q)
+        q += len(w.tokens)
+    out = []
+    for a, z in zip(desde, desde[1:] + [len(fichas)]):
+        l = [w for w, p in zip(ws, pos) if a <= p < z and re.search(r"\w", w.word)]
+        out.append((ini + float(l[0].start), ini + float(l[0].end), ini + float(l[-1].end)) if l else None)
+    return out
+
+
+def _poner_tiempos(textos, oidas, dur, audio=None, idioma=None):
+    """El segundo de cada línea de una letra que vino sin tiempos (None = no se le puso).
+    None entero si lo que se oye no es esta letra."""
+    r = _anclas(textos, oidas or [], dur)
+    if not r:
         return None
-    if de_subs:                                        # los subtítulos salen un poco antes de la voz
-        firmes = {k: (0.0 if abs(v) < 1.3 else v + .5) for k, v in firmes.items()}
-    ks, out = sorted(firmes), []
+    firmes, cuantas, ritmo, oido = r
+    con = sorted(cuantas)
+    if len(firmes) < 3 or len(firmes) < .38 * len(con) and oido < .5:
+        return None
+    t, acaba = dict(firmes), {}
+    if audio is not None:
+        # de una línea segura a otra, en pedazos lo más largos que se pueda
+        bordes, i = [(-1, 0.0), *firmes.items(), (len(textos), dur)], 0
+        while i < len(bordes) - 1:
+            j = i + 1
+            while j + 1 < len(bordes) and bordes[j + 1][1] - bordes[i][1] <= 26:
+                j += 1
+            (a, ta), (z, tz) = bordes[i], bordes[j]
+            i = j
+            lin = [k for k in con if max(a, 0) <= k < z]
+            ini, fin = max(0, ta - .7), min(dur, tz + .15)
+            if fin - ini > 29:                             # un puente largo: la letra va pegada a la línea segura
+                ini, fin = (fin - 28, fin) if a < 0 else (ini, ini + 28)
+            if not lin or fin - ini < 1:
+                continue
+            for k, x in zip(lin, _oir_pedazo(audio, ini, fin, [textos[k] for k in lin], idioma)):
+                if x and (x[2] - x[0] >= .07 * cuantas[k] or cuantas[k] < 3):      # amontonada = ahí no se canta
+                    if k in firmes and x[2] - x[0] > 3 * ritmo * cuantas[k] + 2 and x[0] - 1 < firmes[k] < x[2] + 1:
+                        continue                       # estirada: ahí se canta algo que la letra no trae. Se queda donde se oyó
+                    t[k], acaba[k] = max(x[0], x[1] - .5), x[2]
+                elif x and k not in firmes:
+                    acaba[k] = None
+    # lo que quedó sin sitio va entre sus vecinas, si cabe
+    puestas = sorted(t)
+    for k in con:
+        if k in t or k in acaba:
+            continue
+        a, z = max((q for q in puestas if q < k), default=None), min((q for q in puestas if q > k), default=None)
+        antes = sum(cuantas.get(q, 0) for q in range(a if a is not None else k, k))
+        luego = sum(cuantas.get(q, 0) for q in range(k, z)) if z is not None else 0
+        if a is None:
+            x = t[z] - ritmo * luego
+        elif z is None:
+            x = t[a] + ritmo * antes
+        else:
+            x = t[a] + min((t[z] - t[a]) / (antes + luego), 1.6 * ritmo) * antes
+            if t[z] - t[a] < .35 * ritmo * (antes + luego):
+                continue
+        if 0 <= x < (dur or 1e9) - .5:
+            t[k] = x
+    out, ant, fin_ant = [None] * len(textos), 0.0, 0.0
+    for k, l in enumerate(textos):
+        if k in t and t[k] > ant - .4:
+            out[k] = ant = round(max(t[k], ant), 2)
+            fin_ant = acaba.get(k) or ant + ritmo * cuantas[k]
+        elif not l and out[k - 1 if k else 0] is not None:
+            # renglón en blanco: si de verdad viene un puente sin voz, ahí se queda la notita
+            sig = min((t[q] for q in t if q > k), default=dur or 0)
+            if sig - fin_ant >= 7:
+                out[k] = ant = round(fin_ant + .8, 2)
+    return out
+
+
+def _acierto(lineas, t, oidas):
+    """Qué parte de las palabras se oye justo donde estos tiempos dicen que se cantan."""
+    bien = total = 0
     for k, l in enumerate(lineas):
-        a = max((q for q in ks if q <= k), default=None)
-        b = min((q for q in ks if q >= k), default=None)
-        if a is None or b is None or a == b or abs(firmes[a] - firmes[b]) < 1.3:
-            if a is None or b is None or a == b:
-                c = firmes[b if a is None else a]
-            else:
-                c = firmes[a] + (firmes[b] - firmes[a]) * (k - a) / (b - a)
-            out.append(l["t"] + c)
-            continue
-        # aquí el video corta o agrega algo: la línea va con la parte en la que cabe
-        ini, fin = lineas[a]["t"] + firmes[a], lineas[b]["t"] + firmes[b]
-        cabe = [t for t in ((l["t"] + firmes[a], l["t"] + firmes[b]) if k - a <= b - k else (l["t"] + firmes[b], l["t"] + firmes[a]))
-                if ini < t < fin - .2]
-        out.append(cabe[0] if cabe else None)
-    ant = -1.0
-    for k, t in enumerate(out):
-        if t is None:
-            continue
-        if t < -1 or (dur and t > dur) or t < ant - .5:
-            out[k] = None
-            continue
-        ant = out[k] = round(max(t, ant, 0), 2)
-    return out if any(t is not None for t in out) else None
+        ps = _cantadas(l["texto"])
+        total += len(ps)
+        if ps and t[k] is not None:
+            sig = next((t[q] for q in range(k + 1, len(t)) if t[q] is not None and lineas[q]["texto"]), t[k] + 6)
+            cerca, j = [p for p, x, _ in oidas if t[k] - .8 <= x <= min(max(sig, t[k] + 1), t[k] + 7) + .4], 0
+            for w in ps:
+                if w in cerca[j:]:
+                    j, bien = cerca.index(w, j) + 1, bien + 1
+    return bien / max(1, total)
+
+
+def _alinear(lineas, oidas, dur=None, audio=None, idioma=None):
+    """Una letra que YA trae tiempos, comparada con lo que suena: el segundo de cada línea en este video (None = aquí no
+    se canta). None entero si no se entendió lo suficiente para opinar."""
+    p = _poner_tiempos([l["texto"] for l in lineas], oidas, dur, audio, idioma)
+    ks = [k for k, l in enumerate(lineas) if p and l["texto"] and p[k] is not None]
+    if len(ks) < 4 or sum(len(_cantadas(lineas[k]["texto"])) for k in ks) < 25:
+        return None
+    t, d = [l["t"] for l in lineas], {k: p[k] - lineas[k]["t"] for k in ks}
+    minimo = .45 if audio is not None else 1.3             # menos que eso no se nota (o lo inventan los subtítulos)
+    centro = max(ks, key=lambda k: sum(abs(d[q] - d[k]) < .9 for q in ks))
+    junto = [d[q] for q in ks if abs(d[q] - d[centro]) < .9]
+    c = statistics.median(junto)
+    c = c if abs(c) >= minimo else 0
+    parejo = [round(max(0, x + c), 2) if not dur or x + c < dur else None for x in t]
+    if len(junto) >= .75 * len(ks) and not any(all(abs(d[q] - d[centro]) >= 1.3 for q in ks[j:j + 4]) for j in range(len(ks) - 3)):
+        return parejo                                      # la misma grabación: toda la letra va corrida lo mismo, o nada
+    # el video trae otra introducción, o le quitaron o repitieron una parte: cada tramo con su corrimiento
+    out, corre = [None] * len(t), None
+    for j, k in enumerate(ks):
+        cerca = [d[q] for q in ks[max(0, j - 3): j + 4] if abs(d[q] - d[k]) < .9]
+        out[k] = t[k] + statistics.median(cerca) if len(cerca) > 2 else p[k]
+    ant = 0.0
+    for k, l in enumerate(lineas):
+        if l["texto"]:
+            corre = out[k] - t[k] if out[k] is not None else None
+        elif corre is not None:                            # la notita entre dos partes va con la de antes, si cabe
+            sig = next((out[q] for q in range(k + 1, len(t)) if out[q] is not None), dur or 1e9)
+            out[k] = t[k] + corre if t[k] + corre < sig else None
+        if out[k] is not None:
+            out[k] = ant = round(max(out[k], ant), 2)
+    # mover línea por línea solo si de verdad acierta más que dejarla como vino o correrla toda igual
+    nota = _acierto(lineas, out, oidas)
+    if nota < _acierto(lineas, t, oidas) + .06:
+        return t
+    return out if nota >= _acierto(lineas, parejo, oidas) else parejo
 
 
 def _trabajo_tiempos(vid, lineas, firma):
-    est = _tiempos[vid]
+    est, fallo = _tiempos[vid], False
     try:
         dur = info_video(vid).get("duration")
-        try:                                           # primero lo rápido; el audio lo afina después
-            t = _alinear(lineas, _dichas_subs(vid), dur, True)
+        sin = isinstance(lineas[0], str)               # la letra vino sin tiempos: se le ponen
+        idioma, pone = _idioma_letra(lineas if sin else [l["texto"] for l in lineas]), _poner_tiempos if sin else _alinear
+        for f in (_dichas_subs, _dichas_auto):         # primero lo rápido, los subtítulos; el audio lo afina después
+            try:
+                t = pone(lineas, [(x[0], x[1], x[2] if len(x) > 2 else x[1] + .3) for x in f(vid) or []], dur)
+            except Exception:
+                t, fallo = None, True
             if t:
                 est.update(t=t, de="subtitulos")
-        except Exception:
-            pass
-        dichas = _dichas_audio(vid)
-        t = _alinear(lineas, dichas, dur) if dichas else None
-        if t:
-            est.update(t=t, de="audio")
+                break
+        oido = _escuchar(vid, idioma) if (dur or 0) < 1500 else None
+        if oido:
+            with _candado_oido:
+                t = pone(lineas, oido[0], len(oido[1]) / 16000, oido[1], idioma)
+            if t:
+                est.update(t=t, de="audio")
+            elif sin:
+                est.pop("t", None)                     # se escuchó y no es esta letra: mejor quieta que en otro lado
+            fallo = False
         est["estado"] = "listo" if est.get("t") else "no"
-        (GENERADOS / (vid + ".tiempos.json")).write_text(json.dumps({"firma": firma, **est}))
+        if est.get("t") or not fallo:
+            (GENERADOS / (vid + ".tiempos.json")).write_text(json.dumps({"firma": firma, **est}))
+        else:
+            est["_t"] = time.time()
     except InterruptedError:
         _tiempos.pop(vid, None)
     except Exception as e:
@@ -3280,13 +3610,14 @@ def _trabajo_tiempos(vid, lineas, firma):
 
 @app.get("/api/letra/<vid>/tiempos")
 def api_letra_tiempos(vid):
-    lineas = (cache_letra.get(vid) or {}).get("sincronizada")
-    if not lineas or not re.fullmatch(r"[\w-]{11}", vid):
+    d = cache_letra.get(vid) or {}
+    lineas = d.get("sincronizada") or [x.strip() for x in (d.get("plana") or "").split("\n")]
+    if not any(lineas) or not d.get("encontrada") or not re.fullmatch(r"[\w-]{11}", vid):
         return jsonify({"estado": "no"})
     _tiempos_quiere["vid"] = vid
-    firma = hashlib.md5(json.dumps(lineas).encode()).hexdigest()[:12]
+    firma = hashlib.md5(("2" + json.dumps(lineas)).encode()).hexdigest()[:12]      # el 2: así se rehacen los de la versión anterior
     est = _tiempos.get(vid)
-    if est is None or est.get("firma") != firma:
+    if est is None or est.get("firma") != firma or est.get("_t") and time.time() - est["_t"] > 60:      # _t: algo falló; se intenta otra vez
         try:
             g = json.loads((GENERADOS / (vid + ".tiempos.json")).read_text())
         except Exception:
@@ -3871,7 +4202,8 @@ def api_inicio():
                 HiloConCuenta(target=otro, daemon=True).start()
             ocultos, d = set(perfil["ocultos"]), previo[1]          # lo que ocultó después de armarse tampoco sale
             if ocultos:
-                d = dict(d, estantes=[dict(e, videos=[v for v in e["videos"] if v["id"] not in ocultos]) for e in d["estantes"]],
+                limpia = lambda l: [dict(e, videos=[v for v in e["videos"] if v["id"] not in ocultos]) for e in l]
+                d = dict(d, estantes=limpia(d["estantes"]), mas=dict(d["mas"], grupos=limpia(d["mas"]["grupos"])),
                          destacado=d["destacado"] if (d["destacado"] or {}).get("id") not in ocultos else None)
             return jsonify(d)
         hit = (time.time(), armar_inicio())

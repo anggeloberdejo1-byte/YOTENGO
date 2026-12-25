@@ -316,6 +316,10 @@ body.con-tab .onda:focus-visible{box-shadow:0 0 0 2px var(--acento);border-radiu
 .ctl .cb{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;color:#fff;background:transparent}
 .ctl .cb:disabled{opacity:.35;cursor:default}.modal:not(.pip) :is(#mprev,#msig){display:none}
 .ctl .cb:not(:disabled):hover{background:rgba(255,255,255,.14)}
+.ctl .cb.on{background:#fff;color:#16130f}.ctl .cb.on:not(:disabled):hover{background:#e9e4da}
+/* en pantallas angostas los botones siguen redondos; en el celular el volumen va con las teclas del teléfono */
+@media (max-width:480px){.ctl .cb{height:auto;aspect-ratio:1}.ctl-t{white-space:nowrap}}
+@media (max-width:480px) and (pointer:coarse){.ctl-vol{display:none}}
 .ctl .i-pausa,.ctl.sonando .i-play{display:none}.ctl.sonando .i-pausa{display:inline}
 .ctl .i-mudo,.ctl.mudo .i-ondas{display:none}.ctl.mudo .i-mudo{display:inline}
 .ctl-t{font-size:14px;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -491,7 +495,7 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
 .letra-de{font-size:var(--t-xs);opacity:.6;text-align:right}
 .letra-txt{max-height:min(42vh,380px);overflow-y:auto;scroll-behavior:smooth;overscroll-behavior:contain;mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent);padding:var(--e5) 0}
 .letra-txt .ln{display:block;width:100%;padding:3px 0;text-align:left;font:400 clamp(1.05rem,.9rem + .8vw,1.45rem)/1.35 var(--f-texto);opacity:.38;transition:opacity .25s,transform .25s;transform-origin:left}
-.letra-txt .ln:hover{opacity:.7}
+.letra-txt .ln:not(.fija):hover{opacity:.7}
 .letra-txt .ln.on{opacity:1}
 .letra-txt .ln.vacia{min-height:1em}
 .letra-txt pre{margin:0;white-space:pre-wrap;font:400 var(--t-md)/1.6 var(--f-texto)}
@@ -852,6 +856,7 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
           <button class="cb" id="cPrev" type="button" data-i18n-title="anteriorT"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2.2v14H6zM20 5v14L9.5 12z"/></svg></button>
           <button class="cb" id="cPlay" type="button" aria-label="Play"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="i-play" d="M7 4.5v15L19.5 12z"/><path class="i-pausa" d="M6.5 5h3.8v14H6.5zM13.7 5h3.8v14h-3.8z"/></svg></button>
           <button class="cb" id="cSig" type="button" data-i18n-title="siguienteT"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.8 5H18v14h-2.2zM4 5l10.5 7L4 19z"/></svg></button>
+          <button class="cb" id="cOrden" type="button"></button>
           <span class="ctl-t" id="cT">0:00 / 0:00</span>
           <span class="esp"></span>
           <button class="cb" id="cVol" type="button" aria-label="Volumen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z" fill="currentColor"/><path class="i-ondas" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="i-mudo" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
@@ -997,6 +1002,13 @@ const T={
 Object.assign(T.es,{vnSonido:'Sonido de vinilo',vnSonidoSi:'Sonido de vinilo encendido',vnSonidoNo:'Sonido de vinilo apagado: la canción limpia',vnCanciones:'Canciones',vnVerLista:'Ver las canciones',vnEsteDisco:'Este disco',vnBuscarDisco:'Buscar en este disco',vnBuscarAqui:'Buscar aquí',vnBuscarTodo:'Buscar en toda tu música',vnSueltas:'Canciones sueltas',vnNada:'No hay canciones con «{p}»',vnVinilos:'Vinilos',vnPared:'La pared',vnVolverPared:'Volver a la pared de discos',vnTocadiscos:'Tocadiscos',vnVinilo:'Vinilo',vnViniloD:'Escuchar en el tocadiscos',vnTema1:'1 tema',vnTemas:'{p} temas',vnLado:'Lado {p}',vnDe:'de {p}',vnEn:'en {p}',vnMix:'Mix automático',vnTuyo:'Tu selección',vnMezclada:'aleatorio',vnVerVideo:'Ver el video',vnArrancar:'Arrancar o parar el disco',vnBrazo:'Brazo del tocadiscos',vnDisco1:'1 disco',vnDiscos:'{p} discos',vnTusDiscos:'Tus discos',vnMasDiscos:'Más discos',vnElegido:'Disco elegido',vnOrdenar:'Ordenar los discos',vnPorNumero:'Por número',vnConMasBajo:'Con más bajo',vnEnPlato:'En el plato',vnBajo:'bajo el {p} % del tiempo',vnLadoAntes:'Lado anterior',vnLadoDespues:'Lado siguiente',vnYMas:'y {p} más',vnPoner:'Poner en el plato',vnSeguir:'Seguir donde quedó',vnVolverPlato:'Volver al plato',vnSinDatos:'No se pudieron cargar tus discos. Revisa que YOTENGO esté abierto en la Mac.',vnVacia:'Cada playlist que armes aparece aquí como un disco.',vnNoPuede:'Este equipo no puede mostrar el tocadiscos. Tu música sigue igual.'});
 Object.assign(T.en,{vnSonido:'Vinyl sound',vnSonidoSi:'Vinyl sound on',vnSonidoNo:'Vinyl sound off: the clean track',vnCanciones:'Songs',vnVerLista:'See the songs',vnEsteDisco:'This record',vnBuscarDisco:'Search this record',vnBuscarAqui:'Search here',vnBuscarTodo:'Search all your music',vnSueltas:'Loose songs',vnNada:'No songs with “{p}”',vnVinilos:'Vinyl',vnPared:'The wall',vnVolverPared:'Back to the record wall',vnTocadiscos:'Turntable',vnVinilo:'Vinyl',vnViniloD:'Listen on the turntable',vnTema1:'1 track',vnTemas:'{p} tracks',vnLado:'Side {p}',vnDe:'of {p}',vnEn:'in {p}',vnMix:'Automatic mix',vnTuyo:'Your selection',vnMezclada:'shuffled',vnVerVideo:'Watch the video',vnArrancar:'Start or stop the record',vnBrazo:'Tonearm',vnDisco1:'1 record',vnDiscos:'{p} records',vnTusDiscos:'Your records',vnMasDiscos:'More records',vnElegido:'Selected record',vnOrdenar:'Sort the records',vnPorNumero:'By number',vnConMasBajo:'Most bass',vnEnPlato:'On the turntable',vnBajo:'bass on {p}% of the time',vnLadoAntes:'Previous side',vnLadoDespues:'Next side',vnYMas:'and {p} more',vnPoner:'Put on the turntable',vnSeguir:'Resume where it left off',vnVolverPlato:'Back to the turntable',vnSinDatos:'Your records could not be loaded. Check that YOTENGO is open on the Mac.',vnVacia:'Every playlist you make shows up here as a record.',vnNoPuede:'This device cannot show the turntable. Your music keeps playing.'});
 Object.assign(T.pt,{vnSonido:'Som de vinil',vnSonidoSi:'Som de vinil ligado',vnSonidoNo:'Som de vinil desligado: a música limpa',vnCanciones:'Músicas',vnVerLista:'Ver as músicas',vnEsteDisco:'Este disco',vnBuscarDisco:'Buscar neste disco',vnBuscarAqui:'Buscar aqui',vnBuscarTodo:'Buscar em toda a sua música',vnSueltas:'Músicas avulsas',vnNada:'Nenhuma música com “{p}”',vnVinilos:'Vinis',vnPared:'A parede',vnVolverPared:'Voltar à parede de discos',vnTocadiscos:'Toca-discos',vnVinilo:'Vinil',vnViniloD:'Ouvir no toca-discos',vnTema1:'1 faixa',vnTemas:'{p} faixas',vnLado:'Lado {p}',vnDe:'de {p}',vnEn:'em {p}',vnMix:'Mix automático',vnTuyo:'Sua seleção',vnMezclada:'aleatório',vnVerVideo:'Ver o vídeo',vnArrancar:'Ligar ou parar o disco',vnBrazo:'Braço do toca-discos',vnDisco1:'1 disco',vnDiscos:'{p} discos',vnTusDiscos:'Seus discos',vnMasDiscos:'Mais discos',vnElegido:'Disco escolhido',vnOrdenar:'Ordenar os discos',vnPorNumero:'Por número',vnConMasBajo:'Com mais grave',vnEnPlato:'No toca-discos',vnBajo:'grave em {p}% do tempo',vnLadoAntes:'Lado anterior',vnLadoDespues:'Próximo lado',vnYMas:'e mais {p}',vnPoner:'Colocar no toca-discos',vnSeguir:'Continuar de onde parou',vnVolverPlato:'Voltar ao toca-discos',vnSinDatos:'Não foi possível carregar seus discos. Veja se o YOTENGO está aberto no Mac.',vnVacia:'Cada playlist que você montar aparece aqui como um disco.',vnNoPuede:'Este aparelho não consegue mostrar o toca-discos. Sua música continua igual.'});
+/* Cómo sigue la música: un solo botón que pasa por los tres modos */
+Object.assign(T.es,{ordNormal:'En orden',ordUno:'Repetir esta canción',ordAzar:'Aleatorio',tOrdNormal:'Las canciones siguen en orden',tOrdUno:'Esta canción se repite',tOrdAzar:'Aleatorio encendido',
+  letPone:'Oyendo la canción para que la letra avance sola…',letQuieta:'Esta letra llegó sin tiempos: se puede leer, pero no avanza sola.'});
+Object.assign(T.en,{ordNormal:'In order',ordUno:'Repeat this song',ordAzar:'Shuffle',tOrdNormal:'Songs play in order',tOrdUno:'This song will repeat',tOrdAzar:'Shuffle is on',
+  letPone:'Listening to the song so the lyrics can follow along…',letQuieta:'These lyrics came without timing: you can read them, but they don’t scroll by themselves.'});
+Object.assign(T.pt,{ordNormal:'Em ordem',ordUno:'Repetir esta música',ordAzar:'Aleatório',tOrdNormal:'As músicas seguem em ordem',tOrdUno:'Esta música se repete',tOrdAzar:'Aleatório ligado',
+  letPone:'Ouvindo a música para a letra avançar sozinha…',letQuieta:'Esta letra veio sem tempos: dá para ler, mas não avança sozinha.'});
 let lang='es';
 const t=(k,p)=>((T[lang]||T.es)[k]??T.es[k]??k).replace('{p}',p??'');
 function aplicarIdioma(){
@@ -1306,7 +1318,7 @@ async function vistaRecibidos(){
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-rplay],[data-rcola],[data-rguardar],[data-rquitar]');if(!b)return;
   const k=+(b.dataset.rplay??b.dataset.rcola??b.dataset.rguardar??b.dataset.rquitar),r=recibidosActual[k];if(!r)return;
-  if(b.dataset.rplay!=null){tocarLista(r.playlist.videos,0);return;}
+  if(b.dataset.rplay!=null){enOrden();tocarLista(r.playlist.videos,0);return;}
   if(b.dataset.rcola!=null){agregarListaCola(r.playlist.videos);return;}
   if(b.dataset.rguardar!=null){const d=await api('/api/playlists',{nombre:r.playlist.nombre,videos:r.playlist.videos});if(d&&d.lista){st.playlists=d.lista;lateral();}toast(t('tGuardada'));return;}
   if(b.dataset.rquitar!=null){await api('/api/recibidos/quitar',{id:r.id});vistaRecibidos();}
@@ -1524,7 +1536,7 @@ document.addEventListener('contextmenu',e=>{
   menuV.innerHTML='';
   [...(()=>{const p=e.target.closest('[data-v^="pl:"]'),l=p&&st.playlists.find(x=>'pl:'+x.id===p.dataset.v);if(!l)return [];
      const con=f=>()=>api('/api/playlists/'+l.id).then(d=>{if(d.videos?.length)f(d.videos,{id:l.id,nombre:l.nombre});else toast(t('plVacia'));}).catch(()=>toast(t('noDisponible')));
-     return [[svg(I.play,17),t('reproducirTodo'),con((vs,de)=>tocarLista(vs,0,false,de))],[svg(I.cola,17),t('ponerEnCola'),con((vs,de)=>agregarListaCola(vs,de))]];})(),
+     return [[svg(I.play,17),t('reproducirTodo'),con((vs,de)=>{enOrden();tocarLista(vs,0,false,de);})],[svg(I.cola,17),t('ponerEnCola'),con((vs,de)=>agregarListaCola(vs,de))]];})(),
    [svg(I_AB.vent,17),t('abrVent'),()=>ventanaNueva(h)],
    [svg(I_AB.pest,17),t('abrPest'),()=>{if(!window.open(h,'_blank'))toast('Chrome bloqueó la pestaña');}],
    [svg(I_AB.enl,17),t('copEnl'),()=>copiaEnlace(h)],
@@ -1807,7 +1819,7 @@ document.addEventListener('click',e=>{
   const a=albActual;if(!a)return;
   if(b=e.target.closest('[data-alba]')){
     const x=b.dataset.alba,vs=disponibles(a);
-    if(x==='todo')tocarLista(vs,0);
+    if(x==='todo'){enOrden();tocarLista(vs,0);}
     else if(x==='mezcla')tocarLista(vs,0,true);
     else if(x==='cola')agregarListaCola(vs);
     else if(x==='guardar')crearPlaylistConNombre(a.titulo+' — '+a.artista,vs);
@@ -2314,7 +2326,7 @@ async function cargarPista(v){
   }
   if(!v.id)return;
   if(!enModal)modalOrigen=document.activeElement;
-  enModal=v;reintentos=0;subsInfo=null;quitarSubs();$('#mt').textContent=v.titulo;pintarCanalModal(v);botonesModal();
+  enModal=v;v.oida=1;reintentos=0;subsInfo=null;quitarSubs();$('#mt').textContent=v.titulo;pintarCanalModal(v);botonesModal();pintarOrden();
   $('#abrirYT').hidden=esLocal(v);$('#abrirYT').href='https://www.youtube.com/watch?v='+v.id;$('#abrirYT').textContent=t('verEnYT');
   const m=$('#modal');m.classList.add('on');
   m.style.setProperty('--art',`url("${encodeURI(portadaPip(v))}")`);P().controls=false;pintarPip();
@@ -2386,9 +2398,16 @@ setInterval(()=>{
   if(++atascado>=8){atascado=0;toast(t('reintentando'));cargarStream(true,m.currentTime);}
 },2000);
 let terminoSeq=-1,inicioPista=0;
-function alTerminar(){if(terminoSeq===cargaSeq||!enModal||Date.now()-inicioPista<2500)return;terminoSeq=cargaSeq;siguiente(true);}
+function alTerminar(){if(terminoSeq===cargaSeq||!enModal||Date.now()-inicioPista<2500)return;if(repite()){otraVez();return;}terminoSeq=cargaSeq;siguiente(true);}
+/* Repetir: la misma canción vuelve al principio, sin cargarla de nuevo */
+function otraVez(){
+  inicioPista=Date.now();const p=P(),a=A(),els=soloA?[a]:sep()?[p,a]:[p];
+  for(const x of els)x.currentTime=0;
+  for(const x of els)x.play().catch(()=>{});
+  window.Vinilos?.otraVez?.();
+}
 P().addEventListener('ended',alTerminar);
-A().addEventListener('ended',()=>{if(document.hidden||P().paused){P().pause();alTerminar();}});
+A().addEventListener('ended',()=>{if(Date.now()-inicioPista<2500)return;if(document.hidden||P().paused){P().pause();alTerminar();}});
 
 /* ---- Teclas multimedia del Mac y centro de control ---- */
 function sesionMedia(v){
@@ -2603,10 +2622,12 @@ function pintarLetra(){
   if(!d.encontrada){box.innerHTML=oyendo||`<p class="info">${t(d.instrumental?'instrumental':d.mac==='no'?'macNoPuede':d.mac==='sinvoz'?'macSinVoz':'sinLetra')}</p>`;return;}
   const tr=verTrad&&letra.trad?letra.trad:null,sub=k=>tr&&tr[k]&&tr[k].trim()?`<span class="tr" lang="${esc(st.config.idioma||'es')}">${esc(tr[k])}</span>`:'';
   $('#trOn').hidden=!letra.trad;$('#trOn').setAttribute('aria-pressed',verTrad);
-  if(d.sincronizada&&d.sincronizada.length)box.innerHTML=d.sincronizada.map((l,k)=>`<button type="button" class="ln${l.texto?'':' vacia'}" data-lt="${l.t}" data-k="${k}"${l.no?' hidden':''}><span>${esc(l.texto||'♪')}</span>${l.texto?sub(k):''}</button>`).join('');
+  if(d.sincronizada&&d.sincronizada.length)box.innerHTML=d.sincronizada.map((l,k)=>l.t==null?`<p class="ln fija${l.texto?'':' vacia'}"><span>${esc(l.texto)}</span>${l.texto?sub(k):''}</p>`   // sin segundo propio: se lee, pero no se enciende
+    :`<button type="button" class="ln${l.texto?'':' vacia'}" data-lt="${l.t}" data-k="${k}"${l.no?' hidden':''}><span>${esc(l.texto||'♪')}</span>${l.texto?sub(k):''}</button>`).join('');
   else if(tr)box.innerHTML=(d.plana||'').split('\n').map((l,k)=>`<p class="pl">${esc(l)||'&nbsp;'}${sub(k)}</p>`).join('');
   else box.innerHTML=`<pre>${esc(d.plana)}</pre>`;
   if(oyendo)box.insertAdjacentHTML('beforeend',oyendo);
+  if(!d.sincronizada?.length&&letra.aviso)box.insertAdjacentHTML('afterbegin',`<p class="info" role="status">${t(letra.aviso)}</p>`);
   $('#letAj').hidden=!(d.sincronizada&&d.sincronizada.length);
   letra.linea=-1;seguirLetra();afinarLetra();
 }
@@ -2635,7 +2656,7 @@ async function letraMac(v){
 function seguirLetra(){
   const d=letra.datos;if(!d||!d.sincronizada||!d.sincronizada.length||$('#letra').hidden||!enModal||letra.id!==enModal.id)return;
   const ahora=M().currentTime+0.2+(+ajLetra[letra.id]||0),L=d.sincronizada;
-  let k=-1;for(let i=0;i<L.length;i++){if(L[i].no)continue;if(L[i].t<=ahora)k=i;else break;}
+  let k=-1;for(let i=0;i<L.length;i++){if(L[i].no||L[i].t==null)continue;if(L[i].t<=ahora)k=i;else break;}
   if(k===letra.linea)return;
   letra.linea=k;
   $$('#letraTxt .ln.on').forEach(x=>x.classList.remove('on'));
@@ -2646,11 +2667,15 @@ setInterval(seguirLetra,70);
 /* A tiempo con lo que suena: el servidor compara la letra con la canción (o con los subtítulos del video) y corrige cada línea */
 let ajLetra={};try{ajLetra=JSON.parse(leer('dpLetraAj','{}'))||{};}catch(_){}
 async function afinarLetra(){
-  const L=letra,d=L.datos;if(L.afina||!d?.encontrada||d.mac||!d.sincronizada?.length||!/^[\w-]{11}$/.test(L.id)||$('#letra').hidden)return;
-  L.afina=true;const base=d.sincronizada.map(l=>l.t);
+  const L=letra,d=L.datos,sinT=!d?.sincronizada?.length||!!d.puestos;if(L.afina||!d?.encontrada||d.mac||sinT&&!d.plana||!/^[\w-]{11}$/.test(L.id)||$('#letra').hidden)return;
+  L.afina=true;const texto=sinT?d.plana.split('\n').map(x=>x.trim()):null,base=sinT?texto:d.sincronizada.map(l=>l.t);
+  const avisa=k=>{if(L.aviso!==k){L.aviso=k;if(!d.sincronizada?.length)pintarLetra();}};
   for(let i=0,de='';i<90&&letra===L;i++){
     const r=await api('/api/letra/'+L.id+'/tiempos').catch(()=>null);if(letra!==L)return;
-    if(r?.t&&r.t.length===base.length&&r.de!==de){de=r.de;
+    if(sinT){                                         // la letra llegó como texto: el servidor le pone el segundo a cada línea y empieza a correr
+      if(r?.t&&r.t.length===base.length&&r.de!==de){de=r.de;d.puestos=1;d.sincronizada=texto.map((x,k)=>({t:r.t[k],texto:x}));pintarLetra();}
+      else if(r)avisa(r.estado==='oyendo'?'letPone':'letQuieta');
+    }else if(r?.t&&r.t.length===base.length&&r.de!==de){de=r.de;
       d.sincronizada.forEach((l,k)=>{l.no=r.t[k]==null;l.t=l.no?base[k]:r.t[k];const b=$(`#letraTxt [data-k="${k}"]`);if(b){b.hidden=l.no;b.dataset.lt=l.t;}});
       L.linea=-1;seguirLetra();}
     if(r&&r.estado!=='oyendo')return;
@@ -3008,13 +3033,71 @@ function tocarIndice(k){
   if(k<0||k>=cola.items.length)return;
   cola.i=k;guardarCola();cargarPista(cola.items[k]);
 }
+/* Cómo sigue la música: 'normal' (en orden), 'uno' (la misma canción otra vez) o 'azar' (aleatorio) */
+let modoCola=leer('dpOrden','normal');if(!['normal','uno','azar'].includes(modoCola))modoCola='normal';
+const MODOS_COLA={normal:['ordNormal','<path d="M3.5 7.5h16M16 4l3.5 3.5L16 11M3.5 16.5h16M16 13l3.5 3.5L16 20"/>'],uno:['ordUno','<path d="m17 2.5 3.5 3.5L17 9.5M3.5 11V9.5A3.5 3.5 0 0 1 7 6h13.5M7 21.5 3.5 18 7 14.5M20.5 13v1.5A3.5 3.5 0 0 1 17 18H3.5M11 10.6l1.5-.9v4.8"/>'],azar:['ordAzar',I.aleatorio]};
+const esCancion=v=>!!v&&(!esPeli(v)||/^(sc|loc):/.test(String(v.id||'')));
+const repite=()=>modoCola==='uno'&&esCancion(enModal);
+const revuelve=l=>{for(let k=l.length-1;k>0;k--){const j=Math.random()*(k+1)|0;[l[k],l[j]]=[l[j],l[k]];}return l;};
+function pintarOrden(){
+  const [k,ic]=MODOS_COLA[modoCola],b=$('#cOrden');b.innerHTML=svg(ic,20);b.classList.toggle('on',modoCola!=='normal');b.hidden=!!enModal&&!esCancion(enModal);
+  b.dataset.i18nTitle=k;b.title=t(k);b.setAttribute('aria-label',t(k));window.Vinilos?.orden?.();
+}
+function ponOrden(m){
+  const antes=modoCola;if(m===antes)return;modoCola=m;guardar('dpOrden',m);pintarOrden();
+  if(m==='azar')reordena(mezclaCola);else if(antes==='azar')reordena(ordenaCola);
+}
+/* "Reproducir todo" o poner un disco: suena en su orden */
+const enOrden=()=>{if(modoCola!=='normal'){modoCola='normal';guardar('dpOrden',modoCola);pintarOrden();}};
+const otroOrden=()=>{ponOrden({normal:'uno',uno:'azar',azar:'normal'}[modoCola]);toast(t({normal:'tOrdNormal',uno:'tOrdUno',azar:'tOrdAzar'}[modoCola]));};
+/* La cola guarda hasta 600 canciones: si la lista es más larga, se pide entera para revolverla (o volver a ordenarla) toda */
+async function reordena(f){
+  const m=modoCola,id=actualCola()?.pl,n=id&&cola.pls?.[id]?.t||0;let todas=null;
+  if(n>cola.items.filter(x=>x.pl===id).length&&!/^(x|mac):/.test(id)&&navigator.onLine&&!sinMac){
+    const r=await api(id==='likes'?'/api/mio/likes':'/api/playlists/'+id).catch(()=>null),vs=Array.isArray(r)?r:r?.videos;
+    if(modoCola!==m)return;
+    if(vs?.length&&actualCola()?.pl===id)todas=vs.map((v,k)=>({...ficha(v),pl:id,pk:k}));
+  }
+  const act=actualCola();if(!act)return;
+  const r=f(act,todas);cola={...cola,...r};guardarCola();pintarCola();botonesCola();prepararSiguiente();
+}
+/* Aleatorio: lo que suena se queda, lo que pusiste a mano va primero y lo que falta de cada lista se revuelve.
+   Cada canción guarda en "o" su puesto de antes, para poder volver. */
+function mezclaCola(act,todas){
+  const q=cola.items,antes=q.slice(0,cola.i),resto=q.slice(cola.i+1),deLista=x=>!x.mano&&!x.auto,pls={...cola.pls};
+  const ids=[...new Set([act,...resto].filter(deLista).map(x=>x.pl||''))],falta=new Set(antes.filter(x=>x.pl&&ids.includes(x.pl)&&!x.oida));   // las de arriba que no han sonado también entran
+  const A=antes.filter(x=>!falta.has(x)),ya=new Set([...A,act].map(x=>x.id)),B=resto.filter(x=>x.mano);
+  for(const id of ids)B.push(...revuelve(todas&&id===act.pl?todas.filter(x=>!ya.has(x.id)):[...falta,...resto].filter(x=>deLista(x)&&(x.pl||'')===id)));
+  B.push(...revuelve(resto.filter((x,k)=>x.auto&&!x.mano&&((x.o??=k),true))));
+  const items=[...A,act,...B];
+  for(const id of ids)if(id){let n=0;for(const x of items)if(x.pl===id){x.o??=x.pk;x.pk=n++;}if(pls[id])pls[id]={...pls[id],m:1};}
+  return {items,i:A.length,pls};
+}
+/* De vuelta al orden de la lista, desde la canción que suena */
+function ordenaCola(act,todas){
+  const q=cola.items,antes=q.slice(0,cola.i),resto=q.slice(cola.i+1),pls={...cola.pls},g=new Map(),A=[],B=[];
+  for(const id of Object.keys(pls))if(pls[id].m&&(act.pl===id||resto.some(x=>x.pl===id))){
+    let l=q.filter(x=>x.pl===id).sort((a,b)=>(a.o??a.pk)-(b.o??b.pk));const ref=act.pl===id?act:antes.findLast(x=>x.pl===id);let c=ref?l.indexOf(ref):-1;
+    if(todas&&act.pl===id){const k=todas[act.o]?.id===act.id?act.o:todas.findIndex(x=>x.id===act.id);if(k>=0){const oidas=new Set(l.filter(x=>x.oida).map(x=>x.id));l=todas;l.forEach(x=>{if(oidas.has(x.id))x.oida=1;});act.o=k;l[k]=act;c=k;}}
+    l.forEach((x,k)=>{x.pk=x.o??x.pk;delete x.o;});g.set(id,{a:l.slice(0,act.pl===id?c:c+1),b:l.slice(c+1)});const {m,...p}=pls[id];pls[id]=p;
+  }
+  const pon=(l,lado,out)=>{for(const x of l){const s=x.pl&&g.get(x.pl);if(!s)out.push(x);else if(s[lado]){out.push(...s[lado]);s[lado]=null;}}};
+  pon(antes,'a',A);for(const s of g.values())if(s.a)A.push(...s.a);
+  pon(resto.filter(x=>x.mano),'b',B);const suyo=g.get(act.pl);if(suyo?.b){B.push(...suyo.b);suyo.b=null;}
+  pon(resto.filter(x=>!x.mano&&!x.auto),'b',B);
+  B.push(...resto.filter(x=>x.auto&&!x.mano).sort((a,b)=>(a.o??1e9)-(b.o??1e9)).map(x=>(delete x.o,x)));
+  return {items:[...A,act,...B],i:A.length,pls};
+}
+$('#cOrden').onclick=otroOrden;pintarOrden();
 function tocarLista(vs,desde=0,mezclar=false,de=null){
   if(!de?.plato)window.Vinilos?.suelta();
   de=de||origenLista();
   let l=vs.map((v,k)=>({...ficha(v),pl:de.id,pk:k})),total=l.length;
   if(!navigator.onLine||sinMac){const elegido=l[desde];l=l.filter(x=>offIds.has(x.id));if(!l.length){toast(t('noOffline'));return;}desde=Math.max(0,l.indexOf(elegido));}
-  if(mezclar){for(let k=l.length-1;k>0;k--){const j=Math.random()*(k+1)|0;[l[k],l[j]]=[l[j],l[k]];}desde=0;total=l.length;l.forEach((x,k)=>x.pk=k);}
-  cola={items:l,i:desde,pls:{[de.id]:{n:de.nombre,t:total,...(mezclar?{m:1}:{})}}};guardarCola();cargarPista(l[desde]);
+  if(mezclar&&modoCola!=='azar'){modoCola='azar';guardar('dpOrden',modoCola);pintarOrden();}
+  const azar=modoCola==='azar';
+  if(azar){const una=mezclar?[]:l.splice(desde,1);l=[...una,...revuelve(l)];desde=0;total=l.length;l.forEach((x,k)=>{x.o=x.pk;x.pk=k;});}   // la que tocaste va primero; las demás, revueltas
+  cola={items:l,i:desde,pls:{[de.id]:{n:de.nombre,t:total,...(azar?{m:1}:{})}}};guardarCola();cargarPista(l[desde]);
 }
 async function siguiente(auto){
   if(cola.i+1<cola.items.length){tocarIndice(cola.i+1);return;}
@@ -3040,8 +3123,9 @@ function agregarListaCola(vs,de=origenLista()){
   if(!navigator.onLine||sinMac)l=l.filter(x=>offIds.has(x.id));
   if(!l.length){toast(t(vs.length?'noOffline':'plVacia'));return;}
   if(!enModal){tocarLista(vs,0,false,de);return;}
-  const j=cola.items.findIndex((x,n)=>n>cola.i&&x.auto),k=j<0?cola.items.length:j;
-  cola.items.splice(k,0,...l);cola.pls={...cola.pls,[de.id]:{n:de.nombre,t:vs.length}};
+  const j=cola.items.findIndex((x,n)=>n>cola.i&&x.auto),k=j<0?cola.items.length:j,azar=modoCola==='azar';
+  if(azar)revuelve(l).forEach((x,n)=>{x.o=x.pk;x.pk=n;});
+  cola.items.splice(k,0,...l);cola.pls={...cola.pls,[de.id]:{n:de.nombre,t:vs.length,...(azar?{m:1}:{})}};
   guardarCola();pintarCola();botonesCola();
   const puestas=new Set(cola.items);toast(t('tListaCola',textoCanciones(l.filter(x=>puestas.has(x)).length)));
   if(k===cola.i+1)prepararSiguiente();
@@ -3243,7 +3327,7 @@ async function borrarPlaylist(id){
 }
 async function accionPlaylist(a,k){
   const l=plActual;if(!l)return;
-  if(a==='todo')tocarLista(l.videos,0);
+  if(a==='todo'){enOrden();tocarLista(l.videos,0);}
   else if(a==='mezcla')tocarLista(l.videos,0,true);
   else if(a==='plato')window.Vinilos?.lista(l.id,l.nombre,l.videos);
   else if(a==='cola')agregarListaCola(l.videos);
@@ -3490,7 +3574,7 @@ async function verEnTv(desde){
   catch(e){tvId=null;pintarTv();toast(t('tvError'));return;}
   pintarTv();
   const ms=s.getMediaSession(),id=v.id;
-  if(ms)ms.addUpdateListener(()=>{if(tvId===id&&ms.playerState==='IDLE'&&ms.idleReason==='FINISHED'){siguiente(true);}});
+  if(ms)ms.addUpdateListener(()=>{if(tvId===id&&ms.playerState==='IDLE'&&ms.idleReason==='FINISHED'){repite()?verEnTv(0):siguiente(true);}});
 }
 $('#mtv').onclick=()=>{
   if(enTv()){const s=tvCtx.getCurrentSession();const seg=tvDesde+(tvRP.currentTime||0);tvId=null;s.endSession(true);pintarTv();
@@ -3760,7 +3844,7 @@ document.addEventListener('click',e=>{
   if(el=x.closest('[data-seguircab]')){seguir(el.dataset.seguircab,el.dataset.url||null);return;}
   if(el=x.closest('[data-canal]')){cajon(false);canal(el.dataset.canal);return;}
   if(el=x.closest('[data-barra]')){const k=el.dataset.barra,s=$('#side'),y=s.scrollTop;barraAbierta[k]=!barraAbierta[k];lateral();s.scrollTop=y;const b=s.querySelector(`[data-barra="${k}"]`);b?.focus({preventScroll:true});if(!barraAbierta[k])b?.scrollIntoView({block:'nearest'});return;}
-  if(el=x.closest('[data-v]')){e.preventDefault();cajon(false);ir(el.dataset.v);if(el.dataset.v==='inicio')scrollTo(0,0);return;}   // la casita siempre vuelve al saludo
+  if(el=x.closest('[data-v]')){e.preventDefault();cajon(false);ir(el.dataset.v);if(el.dataset.v==='inicio'){window.Estudio3D?.saludo?.();scrollTo(0,0);}return;}   // la casita siempre vuelve al saludo
   if(x.closest('#borrarHist')){api('/api/historial/borrar',{}).then(()=>mio('historial'));return;}
   if(x.closest('#cuenta')||x.closest('#conectar2')){toggleCuenta();return;}
 });
@@ -3948,7 +4032,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.24.21-limpio';
+const VERSION='2026.12.25.23-delado';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;

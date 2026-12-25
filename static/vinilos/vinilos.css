@@ -66,7 +66,7 @@ body.con-plato #modal{visibility:hidden;pointer-events:none}
 .td-ic:first-of-type,.td-ch+.td-ic{margin-left:10px}
 .td-ic:hover{color:#fff;background:rgba(255,255,255,.09)}
 .td-ic:active{transform:scale(.92)}
-.td-ic[aria-pressed=true]{color:#ff5a45}
+.td-ic[aria-pressed=true],.td-ic.on{color:#ff5a45}
 .td-crudo[aria-pressed=true]{color:#fff}.td-crudo[aria-pressed=true] .i-no{display:none}
 .plato .i-pausa,.td-suena .i-play{display:none}.td-suena .i-pausa{display:inline}
 .td-aviso{position:absolute;z-index:3;left:50%;top:42%;display:grid;justify-items:center;gap:12px;padding:20px 26px;border-radius:14px;background:rgba(12,11,11,.92);transform:translate(-50%,-50%);text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.5)}
@@ -91,7 +91,7 @@ body.con-plato #modal{visibility:hidden;pointer-events:none}
 .td-chico .td-t button b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:400}.td-chico .td-t button i{flex:none;font-style:normal;font-size:14px}
 .td-chico .td-bot{justify-content:space-between;gap:0;margin:0}
 .td-chico .td-play{margin:0}
-.td-chico .td-ic{margin:0}
+.td-chico .td-ic{width:40px;margin:0}
 .td-chico [data-e=gusta]{order:-1}
 /* ventana ancha y bajita (celular acostado) */
 .td-bajo .td-vec{display:none!important}
