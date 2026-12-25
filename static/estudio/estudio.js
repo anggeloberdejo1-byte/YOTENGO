@@ -324,13 +324,13 @@ const mzL = (a, b, t) => { const o = {}; for (const k in a) o[k] = Array.isArray
    5. Textos propios (lo demás sale de los textos de la app)
    ===================================================================== */
 const TX = {
-  es: { hoy: 'hoy suena', tuyo: 'lo tuyo.', masPor: 'Más portadas', sigPag: 'Siguiente página', antPor: 'Portadas anteriores', sigPor: 'Portadas siguientes', finA: 'Y hay más,', finB: 'sigue', finC: 'hacia arriba.', unaPl: 'Playlist', unArt: 'Artista', tuyas: '{p} canciones tuyas', e_descargas: 'Lo que descargaste', partes: 'Partes del inicio', nPor: 'Portadas', nMon: 'Montones', nBus: 'Buscar', nEst: 'Estantes', mezcla: 'Poner mi mezcla', miMezcla: 'Mi mezcla de hoy',
+  es: { hoy: 'hoy suena', tuyo: 'lo tuyo.', masPor: 'Más portadas', sigPag: 'Siguiente página', finA: 'Y hay más,', finB: 'sigue', finC: 'hacia arriba.', unaPl: 'Playlist', unArt: 'Artista', tuyas: '{p} canciones tuyas', e_descargas: 'Lo que descargaste', partes: 'Partes del inicio', nPor: 'Portadas', nMon: 'Montones', nBus: 'Buscar', nEst: 'Estantes', mezcla: 'Poner mi mezcla', miMezcla: 'Mi mezcla de hoy',
     monton: 'Todo empieza con un montón de portadas. Señala un nombre y *salen las suyas.*', montonT: 'Todo empieza con un montón de portadas. Toca un nombre y *salen las suyas.*', paraHoy: '{p} para hoy', ver: 'Ver los {p}', oir: '¿Qué quieres *oír?*', oirD: 'Un artista, un disco, una canción o un link.', buscarAqui: 'Buscar música', ej: 'Escribe aquí',
     tunel: 'Esta mezcla sale de *lo que escuchas,* de lo que te gusta y de la gente que sigues. Mientras más la usas, *más se parece a ti.*', cGusta: 'me gusta', cListas: 'playlists', cSigues: 'que sigues', estantes: 'Tus *estantes*', volver: 'Volver a los montones', pasa: 'Pasa los discos', de: '{p} de {q}', abreDisco: 'Abrir', tocaDisco: 'Reproducir', discos: 'Discos', gira: 'Arrastra para girar' },
-  en: { hoy: 'today it plays', tuyo: 'your music.', masPor: 'More covers', sigPag: 'Next page', antPor: 'Previous covers', sigPor: 'Next covers', finA: 'There’s more,', finB: 'now', finC: 'swipe up.', unaPl: 'Playlist', unArt: 'Artist', tuyas: '{p} songs of yours', e_descargas: 'What you downloaded', partes: 'Parts of home', nPor: 'Covers', nMon: 'Piles', nBus: 'Search', nEst: 'Shelves', mezcla: 'Play my mix', miMezcla: 'My mix for today',
+  en: { hoy: 'today it plays', tuyo: 'your music.', masPor: 'More covers', sigPag: 'Next page', finA: 'There’s more,', finB: 'now', finC: 'swipe up.', unaPl: 'Playlist', unArt: 'Artist', tuyas: '{p} songs of yours', e_descargas: 'What you downloaded', partes: 'Parts of home', nPor: 'Covers', nMon: 'Piles', nBus: 'Search', nEst: 'Shelves', mezcla: 'Play my mix', miMezcla: 'My mix for today',
     monton: 'It all starts with a pile of covers. Point at a name and *its own come out.*', montonT: 'It all starts with a pile of covers. Tap a name and *its own come out.*', paraHoy: '{p} for today', ver: 'See all {p}', oir: 'What do you want to *hear?*', oirD: 'An artist, an album, a song or a link.', buscarAqui: 'Search music', ej: 'Type here',
     tunel: 'This mix comes from *what you listen to,* what you like and the people you follow. The more you use it, *the more it sounds like you.*', cGusta: 'likes', cListas: 'playlists', cSigues: 'following', estantes: 'Your *shelves*', volver: 'Back to the piles', pasa: 'Flip through the records', de: '{p} of {q}', abreDisco: 'Open', tocaDisco: 'Play', discos: 'Albums', gira: 'Drag to spin' },
-  pt: { hoy: 'hoje toca', tuyo: 'o seu som.', masPor: 'Mais capas', sigPag: 'Próxima página', antPor: 'Capas anteriores', sigPor: 'Próximas capas', finA: 'E tem mais,', finB: 'siga', finC: 'para cima.', unaPl: 'Playlist', unArt: 'Artista', tuyas: '{p} músicas suas', e_descargas: 'O que você baixou', partes: 'Partes do início', nPor: 'Capas', nMon: 'Pilhas', nBus: 'Buscar', nEst: 'Estantes', mezcla: 'Tocar minha mistura', miMezcla: 'Minha mistura de hoje',
+  pt: { hoy: 'hoje toca', tuyo: 'o seu som.', masPor: 'Mais capas', sigPag: 'Próxima página', finA: 'E tem mais,', finB: 'siga', finC: 'para cima.', unaPl: 'Playlist', unArt: 'Artista', tuyas: '{p} músicas suas', e_descargas: 'O que você baixou', partes: 'Partes do início', nPor: 'Capas', nMon: 'Pilhas', nBus: 'Buscar', nEst: 'Estantes', mezcla: 'Tocar minha mistura', miMezcla: 'Minha mistura de hoje',
     monton: 'Tudo começa com uma pilha de capas. Aponte um nome e *saem as dele.*', montonT: 'Tudo começa com uma pilha de capas. Toque em um nome e *saem as dele.*', paraHoy: '{p} para hoje', ver: 'Ver os {p}', oir: 'O que você quer *ouvir?*', oirD: 'Um artista, um disco, uma música ou um link.', buscarAqui: 'Buscar música', ej: 'Escreva aqui',
     tunel: 'Esta mistura vem *do que você escuta,* do que você curte e de quem você segue. Quanto mais você usa, *mais se parece com você.*', cGusta: 'curtidas', cListas: 'playlists', cSigues: 'seguindo', estantes: 'Suas *estantes*', volver: 'Voltar às pilhas', pasa: 'Passe os discos', de: '{p} de {q}', abreDisco: 'Abrir', tocaDisco: 'Tocar', discos: 'Discos', gira: 'Arraste para girar' },
 };
@@ -387,13 +387,14 @@ const hayNegra = (() => { const g = document.createElement('canvas').getContext(
 const conLetra = hayNegra ? null : document.fonts.load('40px "Archivo Black"', 'Aáñ¿').catch(() => { });
 const EN_LISTA = 14;                                          // cuántos estantes caben en la lista de los montones; los demás están abajo
 const urlsDe = v => { const m = v.miniatura || '', y = /^https:\/\/i\.ytimg\.com\/vi\/([\w-]{11})\//.exec(m); return y ? [`https://i.ytimg.com/vi/${y[1]}/hq720.jpg`, `https://i.ytimg.com/vi/${y[1]}/hqdefault.jpg`, m] : [m]; };
-const MANDO = 'button,form,a,.i3-riel';                       // lo que se toca por su cuenta: ahí no se arrastra la cinta
+const MANDO = 'button,form,a';                       // lo que se toca por su cuenta: ahí no se arrastra la cinta
 const cuadrada = v => /^(loc|sc):/.test(v.id || ''), colorDe = k => aHex(getComputedStyle(document.documentElement).getPropertyValue(k));
 const tapada = () => { const m = $('#modal'); return document.hidden || !!window.Vinilos?.abierto || (m.classList.contains('on') && !m.classList.contains('pip')); };
 
 const esYT = id => /^[\w-]{11}$/.test(id || '');
 /* dos del mismo artista suelen traer la misma carátula: que no queden una junto a la otra */
 const separa = l => { const de = x => (x.v.canal || x.v.titulo || '').toLowerCase().replace(/\s*-\s*topic$/, ''); for (let i = 1; i < l.length; i++) { const cer = new Set(l.slice(Math.max(0, i - 5), i).map(de)); if (!cer.has(de(l[i]))) continue; const k = l.findIndex((x, q) => q > i && !cer.has(de(x))); if (k > 0) l.splice(i, 0, l.splice(k, 1)[0]); } return l; };
+
 /* el dibujito del gesto: un punto que corre por su carril (de lado o hacia arriba, según el estilo) */
 const GESTO = '<svg width="28" height="16" viewBox="0 0 28 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x=".7" y=".7" width="26.6" height="14.6" rx="7.3"/><circle cx="20" cy="8" r="2.6" fill="currentColor" stroke="none"/></svg>';
 
@@ -416,8 +417,7 @@ class Casa {
       <nav class="i3-nav" aria-label="${esc(tx('partes'))}">${nav.map(([k, i]) => `<button type="button" data-i3="ir" data-n="${i}"${i ? '' : ' aria-current="true"'}>${esc(tx(k))}</button>`).join('')}</nav>
       <button class="i3-mez" type="button" data-i3="mezcla">${svg(I.play, 14, 'currentColor')}<span>${esc(tx('mezcla'))}</span></button>
       <div class="i3-b i3-por"><p class="i3-sub">${esc(t('subInicio'))}</p>
-        <div class="i3-pas"><p class="i3-dice"><span class="i3-delado">${GESTO}${esc(tx('masPor'))}</span><button type="button" class="i3-arriba" data-i3="ir" data-n="1">${GESTO}${esc(tx('sigPag'))}</button></p>
-          <div class="i3-riel"><button type="button" data-i3="pasa" data-n="-1" aria-label="${esc(tx('antPor'))}">${svg(I.izq, 17)}</button><input type="range" min="0" max="1000" value="0" aria-label="${esc(tx('nPor'))}"><button type="button" data-i3="pasa" data-n="1" aria-label="${esc(tx('sigPor'))}">${svg(I.der, 17)}</button><span class="i3-van"></span></div></div></div>
+        <p class="i3-dice"><span class="i3-delado">${GESTO}${esc(tx('masPor'))}</span><button type="button" class="i3-arriba" data-i3="ir" data-n="1">${GESTO}${esc(tx('sigPag'))}</button></p></div>
       <section class="i3-b i3-mon" inert><p class="i3-hora"><time></time><span>${tot ? esc(tx('paraHoy', tot)) : ''}</span></p><p class="i3-gr">${palabras(tx(matchMedia('(hover:hover)').matches ? 'monton' : 'montonT'))}</p>
         <div class="i3-todo" tabindex="-1" role="region" hidden></div><div class="i3-tt" hidden><h2></h2><button type="button" data-i3="cierra">${svg(I.izq, 16)}<span>${esc(tx('volver'))}</span></button></div>
         <div class="i3-li" role="group" aria-label="${esc(tx('nEst'))}">${es.slice(0, EN_LISTA).map((e, i) => `<button type="button" data-i3="est" data-n="${i}" aria-pressed="false"><span>${esc(t('e_' + e.clave, e.param))}</span><sup>${e.videos.length}</sup></button>`).join('')}</div><button class="i3-ver" type="button" data-i3="ver" hidden></button><div class="i3-pies" aria-hidden="true">${'<p></p>'.repeat(6)}</div></section>
@@ -434,7 +434,7 @@ class Casa {
   monta(d) {
     const antes = this.el?.isConnected ? { y: scrollY } : null; this.d = d; this.luego = !antes && !!d; pool = []; if (d) ultimosChips = d.chips || [];
     const f = document.activeElement?.closest?.('.i3-fo') ? [this.inp.value, this.inp.selectionStart] : null, sel = this.sel, tenia = this.abto != null && d ? this.todo.scrollTop : null; this.abto = null; this.hojas = []; const previo = sinSalto; if (antes) sinSalto = true; pintar(this.html(d)); sinSalto = previo;
-    const el = this.el = $('#i3'), q = s => el.querySelector(s); this.fijo = q('.i3-fijo'); this.pista = q('.i3-pista'); this.fijo.prepend(this.cv); this.B = { por: q('.i3-por'), mon: q('.i3-mon'), bus: q('.i3-bus'), tun: q('.i3-tun') }; this.rot = q('.i3-rot'); this.inp = q('.i3-fo input'); this.su = q('.i3-su'); this.ver = q('.i3-ver'); this.todo = q('.i3-todo'); this.tt = q('.i3-tt'); this.pies = [...q('.i3-pies').children]; this.navs = [...q('.i3-nav').children]; this.lis = [...q('.i3-li').children]; this.pal = { mon: [...el.querySelectorAll('.i3-gr .i3-w')], tun: [...el.querySelectorAll('.i3-gt .i3-w')] }; this.nums = [...el.querySelectorAll('.i3-ci b')]; this.sub = q('.i3-sub'); this.riel = q('.i3-riel input'); this.van = q('.i3-van'); this.viaje = null; this.sosten = 0; this.hora = q('.i3-hora time'); this.puesto = {}; this.lt = null; this.sel = -1; this.osc = this.nv = this._ab = this.hh = this.pasa = this._q = this._n = this._z = null; this.salta = performance.now() + 700; $('#main').classList.add('con3d');
+    const el = this.el = $('#i3'), q = s => el.querySelector(s); this.fijo = q('.i3-fijo'); this.pista = q('.i3-pista'); this.fijo.prepend(this.cv); this.B = { por: q('.i3-por'), mon: q('.i3-mon'), bus: q('.i3-bus'), tun: q('.i3-tun') }; this.rot = q('.i3-rot'); this.inp = q('.i3-fo input'); this.su = q('.i3-su'); this.ver = q('.i3-ver'); this.todo = q('.i3-todo'); this.tt = q('.i3-tt'); this.pies = [...q('.i3-pies').children]; this.navs = [...q('.i3-nav').children]; this.lis = [...q('.i3-li').children]; this.pal = { mon: [...el.querySelectorAll('.i3-gr .i3-w')], tun: [...el.querySelectorAll('.i3-gt .i3-w')] }; this.nums = [...el.querySelectorAll('.i3-ci b')]; this.sub = q('.i3-sub'); this.dice = q('.i3-dice'); this.andaba = 0; this.dice_ = null; this.viaje = null; this.hora = q('.i3-hora time'); this.puesto = {}; this.lt = null; this.sel = -1; this.osc = this.nv = this._ab = this.hh = this.pasa = this._s = null; this.salta = performance.now() + 700; $('#main').classList.add('con3d');
     if (d) { this.reparte(d); if (sel >= 0 && sel < this.lis.length) { this.elige(sel); if (tenia != null) { this.abre(); this.todo.scrollTop = tenia; } } } this.oye(); this.ob.disconnect(); this.ob.observe(this.fijo); this.activo = true; this.E.alVolver = () => { this.lt = null; this.despierta(); }; this.E.alLlegar = () => this.despierta(); this.mide(); if (antes) scrollTo(0, antes.y); if (f) { this.inp.value = f[0]; this.inp.focus({ preventScroll: true }); this.inp.setSelectionRange(f[1], f[1]); }
     if (this.luego) { this.luego = false; const E = q('#i3est'), l = this.repisas(d); if (l.length < 2) E.innerHTML = this.estantes(d); else if (document.hidden) { E.innerHTML = l.join(''); arcos.mira(el); } else { const pone = () => { if (this.el !== el || !el.isConnected) return; E.insertAdjacentHTML('beforeend', l.shift()); arcos.mira(el); if (l.length) requestAnimationFrame(pone); }; requestAnimationFrame(() => requestAnimationFrame(pone)); } } else arcos.mira(el); this.despierta(); conLetra?.then(() => { this.lt = null; this.despierta(); });
   }
@@ -501,7 +501,7 @@ class Casa {
 
   /* ---- la primera página: la cinta se recorre de lado ----
      x: cuánto se ha pasado (0 = el saludo, X = ya no quedan); xm: hasta dónde pidió llegar; vx: con cuánto impulso va; y: lo mismo de la cinta de atrás */
-  alSaludo(ya) { this.xm = this.vx = this.vs = 0; this.sosten = 0; if (ya || !this.enPortadas()) this.x = this.y = 0; else this.despierta(); }
+  alSaludo(ya) { this.xm = this.vx = this.vs = 0; if (ya || !this.enPortadas()) this.x = this.y = 0; else this.despierta(); }
   enPortadas() { return !this.viaje && this.t < .06 && this.tv < .12; }
   /* dónde queda la primera al empezar (asomada por la derecha, invitando a halarla) y la última al terminar (saliendo por la izquierda) */
   orillas() {
@@ -516,8 +516,7 @@ class Casa {
   }
   pasea(dt) {
     const h0 = this.cel ? .36 : .45, h2 = this.cel ? .33 : .4; this.X = this.tA.length ? Math.max(0, this.largo(this.tA, h0) + this.finA - this.repA) : 0; this.Y = this.tB.length ? Math.max(0, this.largo(this.tB, h2) + this.finB - this.repB) : 0;
-    if (this.t > TM.mon[0]) { this.xm = tope(this.x, 0, this.X); this.vx = this.sosten = 0; }
-    if (this.sosten) { this.vs = Math.min(20, (this.vs || 5) + dt * 9); this.xm = tope(this.xm + this.sosten * this.vs * dt, 0, this.X); }
+    if (this.t > TM.mon[0]) { this.xm = tope(this.x, 0, this.X); this.vx = 0; }
     if (!this.arr?.mueve) { this.xm += this.vx * dt; this.vx *= Math.exp(-dt * 2.1); if (Math.abs(this.vx) < .02) this.vx = 0; const f = tope(this.xm, 0, this.X); if (f !== this.xm) { this.vx *= Math.exp(-dt * 9); this.xm += (f - this.xm) * (1 - Math.exp(-dt * 8)); if (Math.abs(f - this.xm) < .002) this.xm = f; } }
     const lejos = this.xm - this.x, x0 = this.x; if (Math.abs(lejos) > 30) this.lleva(this.xm - Math.sign(lejos) * 30);      // un salto largo en la barra no pasa las cien del medio
     this.lleva(Math.abs(this.xm - this.x) < .0008 ? this.xm : this.x + (this.xm - this.x) * (1 - Math.exp(-dt * (this.suave || 9)))); this.vel = (this.x - x0) / dt;
@@ -607,12 +606,9 @@ class Casa {
     /* si llega y no señala nada, sale solo el primero: así se entiende para qué es la lista */
     if (this.sel < 0 && t > mon[1] + .02 && t < ani[0] - .1 && this.lis.length) { this.solo = (this.solo || 0) + 1; if (this.solo > 28) this.elige(0, true); } else this.solo = 0;
   }
-  /* por dónde va la cinta: la barra, cuántas van y qué gesto toca */
-  marcha(t) {
-    if (t > .5) return; const n = this.tA.length + this.tB.length, X = this.X || 1, f = tope(this.x / X), q = Math.round(f * 1000), s = Math.round((1 - suave(tramo(this.x, 1, 4.5))) * 100) / 100; if (s !== this._s || this.sub.style.opacity === '') { this._s = s; this.sub.style.opacity = s; }
-    if (q !== this._q) { this._q = q; if (!this.jalaRiel) this.riel.value = q; this.riel.style.setProperty('--p', (f * 100).toFixed(1) + '%'); }
-    const v = n ? f > .996 ? n : Math.min(n, (this.vA.at(-1)?.n ?? -1) + (this.vB.at(-1)?.n ?? -1) + 2) : 0; if (v !== this._n) { this._n = v; const x = n ? tx('de', v, n) : ''; this.van.textContent = x; this.riel.setAttribute('aria-valuetext', x); } const z = n && f > .97 ? 'fin' : this.x > 1.2 ? 'va' : ''; if (z !== this._z) { this._z = z; this.fijo.dataset.va = z; }
-  }
+  /* lo escrito al empezar se va en cuanto pasan las portadas; las dos señas solo salen mientras se pasan, y al parar se desvanecen */
+  marcha(t) { if (t > .5) return; const s = Math.round((1 - suave(tramo(this.x, 1, 4.5))) * 100) / 100; if (s !== this._s) { this._s = s; this.sub.style.opacity = s; }
+    if (Math.abs(this.vel) > .12 || this.arr?.mueve || this.dice.matches(':hover')) this.andaba = this.ts; const d = this.andaba && this.ts - this.andaba < 800 && this.entra >= 1 ? this.x > this.X - 1 ? 'on fin' : 'on' : ''; if (d !== this.dice_) { this.dice_ = d; this.dice.className = 'i3-dice ' + d; } }
   /* ---- mano: señalar, tocar, arrastrar ---- */
   apunta() {
     if (this.arr?.mueve || !this.dentro || this.abto != null) { if (this.sobre && !this.arr) this.señala(null); return; } if (this.fin) { this.señala(null); return; }
@@ -636,7 +632,7 @@ class Casa {
   yDe(t) { return Math.round(scrollY + this.pista.getBoundingClientRect().top - this.fijoTop() + t * this.H); }
   baja(i) { if (i < 2 && this.t < IRA[1] + .1) { if (!i && this.t < .06) this.alSaludo(); else this.viaja(IRA[i]); } else if (i < 3) scrollTo({ top: this.yDe(IRA[i]), behavior: 'smooth' }); else this.aEstante(-1); }
   /* de las portadas a los montones (y al revés) en un solo movimiento: la escena está quieta en la pantalla, así que la página salta de una vez y las portadas vuelan a su paso */
-  viaja(a, ms = 1150) { this.vx = 0; this.xm = tope(this.x, 0, this.X); this.sosten = 0; this.arr = null; this.señala(null); const de = this.t; this.viaje = { de, a, k: 0, ms: Math.max(420, ms * Math.min(1, Math.abs(a - de) / 1.1)) }; scrollTo({ top: this.yDe(a), behavior: 'instant' }); this.despierta(); }
+  viaja(a, ms = 1150) { this.vx = 0; this.xm = tope(this.x, 0, this.X); this.arr = null; this.señala(null); const de = this.t; this.viaje = { de, a, k: 0, ms: Math.max(420, ms * Math.min(1, Math.abs(a - de) / 1.1)) }; scrollTo({ top: this.yDe(a), behavior: 'instant' }); this.despierta(); }
   /* nadie se queda a medio camino entre las dos primeras páginas: si se detiene ahí, termina de pasar hacia donde iba */
   asienta() { const y = scrollY; if (y !== this.yA) { this.va = y > (this.yA ?? 0) ? 1 : -1; this.yA = y; } clearTimeout(this.asi); this.asi = setTimeout(() => { if (!this.activo || this.viaje || this.dedo || tapada() || !this.fijo.isConnected) return; const t = (scrollY - this.yDe(0)) / this.H; if (t > .008 && t < TM.mon[1] - .01) this.viaja(this.va > 0 ? IRA[1] : 0); }, 150); }
   aEstante(i) { const el = i < 0 ? this.el.querySelector('.i3-et') : this.el.querySelectorAll('.i3-est .est')[i]; if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - this.fijoTop() - 18, behavior: 'smooth' }); }
@@ -662,11 +658,8 @@ class Casa {
       if (G.eje === 'lado') { ev.preventDefault(); if (this.enPortadas()) this.empuja(dx, van); return; }
       if (Math.abs(dx) > Math.abs(dy) * 1.2) { ev.preventDefault(); if (this.t > TM.mon[1]) this.vg = tope(this.vg - dx * .006, -2.6, 2.6); this.despierta(); }
     }, { passive: false });
-    /* la barra y sus flechas: un toque pasa tres; sostenida, corre cada vez más rápido */
-    const suelta = () => { this.sosten = 0; clearTimeout(this.sos); }, R = this.riel; R.addEventListener('input', () => { this.jalaRiel = true; this.vx = 0; this.suave = 12; this.xm = R.value / 1000 * this.X; this.despierta(); }); for (const k of ['change', 'pointerup', 'pointercancel', 'blur']) R.addEventListener(k, ev => { this.jalaRiel = false; if (ev.type === 'pointerup') R.blur(); this.despierta(); });
-    for (const b of f.querySelectorAll('.i3-riel button')) { b.addEventListener('pointerdown', ev => { if (ev.button) return; this.sostuvo = false; clearTimeout(this.sos); this.sos = setTimeout(() => { this.sostuvo = true; this.vs = 5; this.suave = 14; this.sosten = +b.dataset.n; this.despierta(); }, 320); }); for (const k of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(k, suelta); }
     const li = f.querySelector('.i3-li'); li.addEventListener('pointerover', ev => { const b = ev.target.closest('button'); if (b && ev.pointerType !== 'touch' && this.abto == null) this.elige(+b.dataset.n); }); li.addEventListener('focusin', ev => { const b = ev.target.closest('button'); if (b && this.abto == null && b.matches(':focus-visible')) this.elige(+b.dataset.n); });
-    this.el.addEventListener('click', ev => { const b = ev.target.closest('[data-i3]'); if (!b) return; const k = b.dataset.i3, n = +b.dataset.n; if (k === 'ir') { this.cierra(false); this.baja(n); } else if (k === 'pasa') { if (!this.sostuvo) { this.suave = 7; this.corre(n * 2.6); } this.sostuvo = false; } else if (k === 'cierra') this.cierra(); else if (k === 'mezcla') this.mezcla(); else if (k === 'est') { if (this.sel === n && this._ab) this.abre(); else this.elige(n); } else if (k === 'ver') this.abre(); else if (k === 'chip') buscar(b.dataset.q); });
+    this.el.addEventListener('click', ev => { const b = ev.target.closest('[data-i3]'); if (!b) return; const k = b.dataset.i3, n = +b.dataset.n; if (k === 'ir') { this.cierra(false); this.baja(n); } else if (k === 'cierra') this.cierra(); else if (k === 'mezcla') this.mezcla(); else if (k === 'est') { if (this.sel === n && this._ab) this.abre(); else this.elige(n); } else if (k === 'ver') this.abre(); else if (k === 'chip') buscar(b.dataset.q); });
     new Lupa(this.el.querySelector('.i3-fo'), (this.d?.chips || []).filter(c => c.length < 25), () => this.t > TM.ani[1] - .3 && this.t < TM.tun[0] + .1);
   }
 }
