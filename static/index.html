@@ -1436,9 +1436,13 @@ addEventListener('DOMContentLoaded',()=>{   // cuando ya existen P(), M() y el r
   addEventListener('resize',altoCtl);document.addEventListener('fullscreenchange',()=>setTimeout(altoCtl,100));
   addEventListener('keydown',e=>{if(e.key==='Tab')document.body.classList.add('con-tab');},true);
   addEventListener('pointerdown',()=>document.body.classList.remove('con-tab'),true);
-  const despertar=()=>{altoCtl();rep_.classList.remove('quieto');clearTimeout(quieto);quieto=setTimeout(()=>{const c=rep_.querySelector('.ctl'),v=rep_.querySelector('.vistas');if(!onda.arrastra&&!(c&&c.matches(':hover'))&&!(v&&v.matches(':hover'))&&!rep_.querySelector('.ctl :focus-visible,.vistas :focus-visible'))rep_.classList.add('quieto');else despertar();},M().paused?1300:2600);};
-  rep_.addEventListener('pointermove',despertar);rep_.addEventListener('pointerdown',despertar);
-  for(const x of [P(),A()]){x.addEventListener('play',despertar);x.addEventListener('pause',despertar);x.addEventListener('seeked',despertar);}
+  /* siempre vuelve a bajar: ni el mouse quieto encima ni el foco que deja un clic la retienen; solo mientras se arrastra */
+  const esconde=()=>{if(onda.arrastra)quieto=setTimeout(esconde,600);else rep_.classList.add('quieto');};
+  const despertar=()=>{altoCtl();rep_.classList.remove('quieto');clearTimeout(quieto);quieto=setTimeout(esconde,rep_.querySelector('.ctl:hover,.vistas:hover')?3000:M().paused?1300:2600);};
+  let raton='';   // solo cuenta si el mouse se movió de verdad
+  rep_.addEventListener('pointermove',e=>{const x=e.clientX+','+e.clientY;if(x!==raton){raton=x;despertar();}});rep_.addEventListener('pointerdown',despertar);
+  /* solo el que manda: con video y audio separados, el audio se reacomoda solo por detrás y eso no debe levantarla */
+  for(const x of [P(),A()])for(const e of ['play','pause','seeked'])x.addEventListener(e,()=>{if(x===M())despertar();});
   addEventListener('keydown',e=>{if($('#modal').classList.contains('on'))despertar();},true);
 });
 
@@ -4032,7 +4036,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.25.24-senas';
+const VERSION='2026.12.25.25-baja';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;
