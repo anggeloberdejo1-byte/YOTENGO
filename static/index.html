@@ -513,6 +513,11 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
 .pv-eq{position:absolute;right:7px;bottom:7px;display:flex;align-items:flex-end;gap:2px;height:24px;padding:6px 7px;border-radius:99px;background:rgba(12,11,10,.8)}.pv-eq b{width:3px;height:100%;border-radius:2px;background:var(--acento);transform-origin:bottom;animation:pvEq .7s ease-in-out infinite alternate}.pv-eq b:nth-child(2){animation-delay:-.35s}.pv-eq b:nth-child(3){animation-delay:-.55s}
 @keyframes pvEq{from{transform:scaleY(.3)}to{transform:scaleY(1)}}
 @media (prefers-reduced-motion:reduce){.pv-eq b{animation:none}}
+/* Letra quieta: del mismo tamaño, toda encendida, y la mueve uno */
+.let-modo{display:flex;flex:none;border:1px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:99px;padding:2px;margin-right:auto}.let-modo[hidden]{display:none}
+.let-modo button{padding:3px 12px;border-radius:99px;color:inherit;font:400 var(--t-xs)/1.4 var(--f-texto);opacity:.6;transition:opacity .2s,background .2s}.let-modo button:hover{opacity:1}.let-modo button[aria-pressed=true]{opacity:1;background:color-mix(in srgb,currentColor 18%,transparent)}
+.letra-txt .ln.leer{opacity:1;cursor:default;user-select:text}
+#letra.quieta:is([data-tam=media],[data-tam=full],[data-tam=cine]) .letra-txt{padding:12vh 0 34vh;scrollbar-width:thin}
 /* Tamaños de la letra: como siempre, media pantalla (el video queda al lado) y pantalla completa */
 #letra .letra-cab{align-items:center;flex-wrap:wrap}
 .let-tam{display:flex;gap:2px;flex:none}.let-tam button{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:inherit;opacity:.55;transition:opacity .2s,background .2s}
@@ -905,7 +910,7 @@ video::cue{font-family:"Instrument Sans",system-ui,sans-serif;background:rgba(0,
         <a class="btn dp" id="mscg" target="_blank" rel="noopener" hidden>🎁 <span id="mscgT"></span></a>
       </div>
       <section class="letra ext" id="letra" aria-labelledby="letraT" hidden>
-        <div class="letra-cab"><h3 class="ojo" id="letraT" data-i18n="letraB"></h3><button class="tog-tr" id="trOn" type="button" aria-pressed="true" data-i18n="traduccion"></button><span class="letra-de" id="letraDe"></span><div class="let-tam let-aj" id="letAj" role="group" hidden><button type="button" data-aj="-0.3" data-i18n-title="letAtras">−</button><button type="button" data-aj="0.3" data-i18n-title="letAdel">+</button></div><div class="let-tam" id="letTam" role="group"><button type="button" data-tam="normal" data-i18n-title="letNormal" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 16h10"/></svg></button><button type="button" data-tam="media" data-i18n-title="letMedia" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M15 9h3M15 13h3"/></svg></button><button type="button" data-tam="cine" data-i18n-title="letCine" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M15 4v16M7 9.5v5l4-2.5zM17.5 9h1.8M17.5 12h1.8M17.5 15h1.8"/></svg></button><button type="button" data-tam="full" data-i18n-title="letFull" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button></div></div>
+        <div class="letra-cab"><h3 class="ojo" id="letraT" data-i18n="letraB"></h3><div class="let-modo" id="letModo" role="group" hidden><button type="button" data-lm="" data-i18n="letKar" data-i18n-title="letKarD" aria-pressed="true"></button><button type="button" data-lm="1" data-i18n="letPar" data-i18n-title="letParD" aria-pressed="false"></button></div><button class="tog-tr" id="trOn" type="button" aria-pressed="true" data-i18n="traduccion"></button><span class="letra-de" id="letraDe"></span><div class="let-tam let-aj" id="letAj" role="group" hidden><button type="button" data-aj="-0.3" data-i18n-title="letAtras">−</button><button type="button" data-aj="0.3" data-i18n-title="letAdel">+</button></div><div class="let-tam" id="letTam" role="group"><button type="button" data-tam="normal" data-i18n-title="letNormal" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 16h10"/></svg></button><button type="button" data-tam="media" data-i18n-title="letMedia" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M15 9h3M15 13h3"/></svg></button><button type="button" data-tam="cine" data-i18n-title="letCine" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M15 4v16M7 9.5v5l4-2.5zM17.5 9h1.8M17.5 12h1.8M17.5 15h1.8"/></svg></button><button type="button" data-tam="full" data-i18n-title="letFull" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button></div></div>
         <div class="letra-txt" id="letraTxt" aria-live="off"></div>
       </section>
       <section class="letra ext temas" id="temas" aria-labelledby="temasT" hidden>
@@ -1004,11 +1009,11 @@ Object.assign(T.en,{vnSonido:'Vinyl sound',vnSonidoSi:'Vinyl sound on',vnSonidoN
 Object.assign(T.pt,{vnSonido:'Som de vinil',vnSonidoSi:'Som de vinil ligado',vnSonidoNo:'Som de vinil desligado: a música limpa',vnCanciones:'Músicas',vnVerLista:'Ver as músicas',vnEsteDisco:'Este disco',vnBuscarDisco:'Buscar neste disco',vnBuscarAqui:'Buscar aqui',vnBuscarTodo:'Buscar em toda a sua música',vnSueltas:'Músicas avulsas',vnNada:'Nenhuma música com “{p}”',vnVinilos:'Vinis',vnPared:'A parede',vnVolverPared:'Voltar à parede de discos',vnTocadiscos:'Toca-discos',vnVinilo:'Vinil',vnViniloD:'Ouvir no toca-discos',vnTema1:'1 faixa',vnTemas:'{p} faixas',vnLado:'Lado {p}',vnDe:'de {p}',vnEn:'em {p}',vnMix:'Mix automático',vnTuyo:'Sua seleção',vnMezclada:'aleatório',vnVerVideo:'Ver o vídeo',vnArrancar:'Ligar ou parar o disco',vnBrazo:'Braço do toca-discos',vnDisco1:'1 disco',vnDiscos:'{p} discos',vnTusDiscos:'Seus discos',vnMasDiscos:'Mais discos',vnElegido:'Disco escolhido',vnOrdenar:'Ordenar os discos',vnPorNumero:'Por número',vnConMasBajo:'Com mais grave',vnEnPlato:'No toca-discos',vnBajo:'grave em {p}% do tempo',vnLadoAntes:'Lado anterior',vnLadoDespues:'Próximo lado',vnYMas:'e mais {p}',vnPoner:'Colocar no toca-discos',vnSeguir:'Continuar de onde parou',vnVolverPlato:'Voltar ao toca-discos',vnSinDatos:'Não foi possível carregar seus discos. Veja se o YOTENGO está aberto no Mac.',vnVacia:'Cada playlist que você montar aparece aqui como um disco.',vnNoPuede:'Este aparelho não consegue mostrar o toca-discos. Sua música continua igual.'});
 /* Cómo sigue la música: un solo botón que pasa por los tres modos */
 Object.assign(T.es,{ordNormal:'En orden',ordUno:'Repetir esta canción',ordAzar:'Aleatorio',tOrdNormal:'Las canciones siguen en orden',tOrdUno:'Esta canción se repite',tOrdAzar:'Aleatorio encendido',
-  letPone:'Oyendo la canción para que la letra avance sola…',letQuieta:'Esta letra llegó sin tiempos: se puede leer, pero no avanza sola.'});
+  letKar:'Karaoke',letKarD:'La letra sigue la canción',letPar:'Quieta',letParD:'La letra no se mueve sola: la mueves tú',letPone:'Oyendo la canción para que la letra avance sola…',letQuieta:'Esta letra llegó sin tiempos: se puede leer, pero no avanza sola.'});
 Object.assign(T.en,{ordNormal:'In order',ordUno:'Repeat this song',ordAzar:'Shuffle',tOrdNormal:'Songs play in order',tOrdUno:'This song will repeat',tOrdAzar:'Shuffle is on',
-  letPone:'Listening to the song so the lyrics can follow along…',letQuieta:'These lyrics came without timing: you can read them, but they don’t scroll by themselves.'});
+  letKar:'Karaoke',letKarD:'Lyrics follow the song',letPar:'Still',letParD:'Lyrics stay still: you scroll them',letPone:'Listening to the song so the lyrics can follow along…',letQuieta:'These lyrics came without timing: you can read them, but they don’t scroll by themselves.'});
 Object.assign(T.pt,{ordNormal:'Em ordem',ordUno:'Repetir esta música',ordAzar:'Aleatório',tOrdNormal:'As músicas seguem em ordem',tOrdUno:'Esta música se repete',tOrdAzar:'Aleatório ligado',
-  letPone:'Ouvindo a música para a letra avançar sozinha…',letQuieta:'Esta letra veio sem tempos: dá para ler, mas não avança sozinha.'});
+  letKar:'Karaoke',letKarD:'A letra segue a música',letPar:'Parada',letParD:'A letra não anda sozinha: você move',letPone:'Ouvindo a música para a letra avançar sozinha…',letQuieta:'Esta letra veio sem tempos: dá para ler, mas não avança sozinha.'});
 let lang='es';
 const t=(k,p)=>((T[lang]||T.es)[k]??T.es[k]??k).replace('{p}',p??'');
 function aplicarIdioma(){
@@ -2615,9 +2620,24 @@ async function traducirLetra(v){
     letra.trad=r.lineas;pintarLetra();
   }catch(_){}
 }
+/* Karaoke (sigue la canción) o quieta (se lee y se mueve a mano). Se recuerda por canción: las que están en vivo se dejan quietas y las demás siguen igual */
+let quietas={};try{quietas=JSON.parse(leer('dpLetraQuieta','{}'))||{};}catch(_){}
+const letQ=()=>!!quietas[letra.id];
+/* El renglón que se está leyendo no se pierde al cambiar de tamaño, al llegar la traducción o al repintar */
+function anclaLetra(){
+  const b=$('#letraTxt');if(b.dataset.de!==letra.id||b.scrollTop<4)return null;
+  const m=b.getBoundingClientRect().top+b.clientHeight/2;
+  for(const x of b.querySelectorAll('[data-n]')){const r=x.getBoundingClientRect();if(r.height&&r.bottom>=m)return [x.dataset.n,(m-r.top)/r.height];}
+  return null;
+}
+function ponAncla(a){
+  const b=$('#letraTxt'),x=a&&b.querySelector(`[data-n="${a[0]}"]`);if(!x){b.scrollTo({top:0,behavior:'instant'});return;}
+  const r=x.getBoundingClientRect();b.scrollTo({top:b.scrollTop+r.top+a[1]*r.height-b.getBoundingClientRect().top-b.clientHeight/2,behavior:'instant'});
+}
 function pintarLetra(){
   if($('#letra').hidden)return;
-  const box=$('#letraTxt'),d=letra.datos;
+  const box=$('#letraTxt'),d=letra.datos,q=letQ(),anc=anclaLetra();box.dataset.de='';
+  $('#letra').classList.toggle('quieta',q);$('#letModo').hidden=!d?.encontrada;$$('#letModo button').forEach(b=>b.setAttribute('aria-pressed',!!b.dataset.lm===q));
   $('#letraDe').textContent=d&&d.encontrada?[t('letraDe',[d.artista,d.cancion].filter(Boolean).join(' — ')),
     d.mac?t('letraMac'):t('letraVia',d.fuente||'LRCLIB'),d.de_version?t('letraVersion',d.de_version):''].filter(Boolean).join(' · '):'';
   if(!d){box.innerHTML=`<p class="info">${t('buscandoLetra')}</p>`;return;}
@@ -2626,15 +2646,19 @@ function pintarLetra(){
   if(!d.encontrada){box.innerHTML=oyendo||`<p class="info">${t(d.instrumental?'instrumental':d.mac==='no'?'macNoPuede':d.mac==='sinvoz'?'macSinVoz':'sinLetra')}</p>`;return;}
   const tr=verTrad&&letra.trad?letra.trad:null,sub=k=>tr&&tr[k]&&tr[k].trim()?`<span class="tr" lang="${esc(st.config.idioma||'es')}">${esc(tr[k])}</span>`:'';
   $('#trOn').hidden=!letra.trad;$('#trOn').setAttribute('aria-pressed',verTrad);
-  if(d.sincronizada&&d.sincronizada.length)box.innerHTML=d.sincronizada.map((l,k)=>l.t==null?`<p class="ln fija${l.texto?'':' vacia'}"><span>${esc(l.texto)}</span>${l.texto?sub(k):''}</p>`   // sin segundo propio: se lee, pero no se enciende
-    :`<button type="button" class="ln${l.texto?'':' vacia'}" data-lt="${l.t}" data-k="${k}"${l.no?' hidden':''}><span>${esc(l.texto||'♪')}</span>${l.texto?sub(k):''}</button>`).join('');
-  else if(tr)box.innerHTML=(d.plana||'').split('\n').map((l,k)=>`<p class="pl">${esc(l)||'&nbsp;'}${sub(k)}</p>`).join('');
-  else box.innerHTML=`<pre>${esc(d.plana)}</pre>`;
+  const conT=!!d.sincronizada?.length;
+  if(q||!conT)box.innerHTML=(conT?d.sincronizada.map(l=>l.texto||''):(d.plana||'').split('\n')).map((l,k)=>`<p class="ln fija leer${l.trim()?'':' vacia'}" data-n="${k}"><span>${esc(l)}</span>${l.trim()?sub(k):''}</p>`).join('');
+  else box.innerHTML=d.sincronizada.map((l,k)=>l.t==null?`<p class="ln fija${l.texto?'':' vacia'}" data-n="${k}"><span>${esc(l.texto)}</span>${l.texto?sub(k):''}</p>`   // sin segundo propio: se lee, pero no se enciende
+    :`<button type="button" class="ln${l.texto?'':' vacia'}" data-lt="${l.t}" data-n="${k}" data-k="${k}"${l.no?' hidden':''}><span>${esc(l.texto||'♪')}</span>${l.texto?sub(k):''}</button>`).join('');
   if(oyendo)box.insertAdjacentHTML('beforeend',oyendo);
-  if(!d.sincronizada?.length&&letra.aviso)box.insertAdjacentHTML('afterbegin',`<p class="info" role="status">${t(letra.aviso)}</p>`);
-  $('#letAj').hidden=!(d.sincronizada&&d.sincronizada.length);
-  letra.linea=-1;seguirLetra();afinarLetra();
+  if(!conT&&!q&&letra.aviso)box.insertAdjacentHTML('afterbegin',`<p class="info" role="status">${t(letra.aviso)}</p>`);
+  $('#letAj').hidden=!conT||q;box.dataset.de=letra.id;
+  if(q||!conT)ponAncla(anc);else{letra.linea=-1;seguirLetra();}
+  afinarLetra();
 }
+$('#letModo').onclick=e=>{const b=e.target.closest('[data-lm]');if(!b||!letra.id||!!b.dataset.lm===letQ())return;
+  delete quietas[letra.id];if(b.dataset.lm)quietas[letra.id]=1;const ks=Object.keys(quietas);if(ks.length>400)delete quietas[ks[0]];
+  guardar('dpLetraQuieta',JSON.stringify(quietas));pintarLetra();};
 /* Último recurso: ninguna página tiene la letra, así que la Mac escucha la canción y la escribe (sincronizada) */
 async function letraMac(v){
   const u='/api/generar_subs/'+encodeURIComponent(v.id)+'?a=orig';
@@ -2658,7 +2682,7 @@ async function letraMac(v){
   paso(true);
 }
 function seguirLetra(){
-  const d=letra.datos;if(!d||!d.sincronizada||!d.sincronizada.length||$('#letra').hidden||!enModal||letra.id!==enModal.id)return;
+  const d=letra.datos;if(!d||!d.sincronizada||!d.sincronizada.length||$('#letra').hidden||!enModal||letra.id!==enModal.id||letQ())return;
   const ahora=M().currentTime+0.2+(+ajLetra[letra.id]||0),L=d.sincronizada;
   let k=-1;for(let i=0;i<L.length;i++){if(L[i].no||L[i].t==null)continue;if(L[i].t<=ahora)k=i;else break;}
   if(k===letra.linea)return;
@@ -2708,13 +2732,13 @@ async function videoLetra(){
   const abre=l.hidden;if(l.dataset.tam!=='cine')cineY=$('#modal').scrollTop;if(abre)$('#mletra').click();cineAbrio=abre;tamLetra('cine');
 }
 function tamLetra(k){
-  const l=$('#letra'),antes=l.dataset.tam||'normal';if(tamGrande(k)&&!tamGrande(antes))tamPrevio=antes;if(k!=='cine')cineAbrio=false;
+  const l=$('#letra'),antes=l.dataset.tam||'normal',anc=anclaLetra();if(tamGrande(k)&&!tamGrande(antes))tamPrevio=antes;if(k!=='cine')cineAbrio=false;
   l.dataset.tam=k;$$('#letTam button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tam===k));
   if(!tamGrande(k))guardar('dpLetraTam',k);
   if(tamGrande(k)){if(!document.fullscreenElement&&!pideApp)document.documentElement.requestFullscreen?.()?.catch(()=>{});}
   else if(tamGrande(antes))sueltaCompleta();
   if((k==='cine')!==(antes==='cine'))setTimeout(()=>dispatchEvent(new Event('resize')),60);
-  const centra=()=>{const b=$('#letraTxt');b.style.scrollBehavior='auto';letra.linea=-1;seguirLetra();requestAnimationFrame(()=>{b.style.scrollBehavior='';});};
+  const centra=()=>{const b=$('#letraTxt');if(letQ()||!letra.datos?.sincronizada?.length){ponAncla(anc);return;}b.style.scrollBehavior='auto';letra.linea=-1;seguirLetra();requestAnimationFrame(()=>{b.style.scrollBehavior='';});};
   if(k==='media')$('#modal').scrollTop=0;else if(k==='normal'&&antes!=='normal'&&!l.hidden)l.scrollIntoView({block:'center'});
   centra();setTimeout(centra,350);
 }
@@ -4036,7 +4060,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.25.25-baja';
+const VERSION='2026.12.25.26-quieta';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;
