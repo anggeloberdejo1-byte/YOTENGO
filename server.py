@@ -75,7 +75,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.27.27-lista"   # debe coincidir con la de la página
+VERSION = "2026.12.28.31-reproductor"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -993,6 +993,24 @@ def _carpeta_de(alb):
     return DOWNLOAD_DIR / _nombre_seguro(alb.get("carpeta") or f'{alb.get("artista")} - {alb.get("titulo")}')
 
 
+def _nombre_pista(pistas, k):
+    """Número y nombre de archivo de una canción dentro de su disco: ('03', '03 - Título')."""
+    p_ = pistas[k]
+    varios = any((x.get("disco") or 1) > 1 for x in pistas)
+    nn = (f'{p_.get("disco") or 1}-' if varios else "") + f'{p_.get("n") or k + 1:02d}'
+    return nn, _nombre_seguro(f'{nn} - {p_.get("titulo")}')
+
+
+def _estado_disco(cid, alb):
+    """¿El disco ya está en Descargas? Mira los archivos de verdad: si borras o mueves la carpeta, se puede bajar otra vez.
+    Las canciones que no están en YouTube (id vacío) no cuentan."""
+    pistas, carpeta = alb.get("canciones") or [], _carpeta_de(alb)
+    toca = [k for k, p_ in enumerate(pistas) if p_.get("id") != "" or (carpeta / (_nombre_pista(pistas, k)[1] + ".mp3")).exists()]
+    tiene = sum((carpeta / (_nombre_pista(pistas, k)[1] + ".mp3")).exists() for k in toca)
+    estado = "bajando" if cid in _discos_activos else "listo" if toca and tiene == len(toca) else "parte" if tiene else "no"
+    return {"estado": estado, "tiene": tiene, "total": len(toca)}
+
+
 def _bajar_disco(cid, alb, jobs):
     carpeta = _carpeta_de(alb)
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -1011,13 +1029,12 @@ def _bajar_disco(cid, alb, jobs):
         with candados_alb[cid]:          # si todavía se están buscando las canciones en YouTube, se espera a que acabe
             pass
     pistas = alb["canciones"]
-    varios = any((p_.get("disco") or 1) > 1 for p_ in pistas)
     for k, (p_, job_id) in enumerate(zip(pistas, jobs)):
         if p_.get("id") is None:
             resolver_pista(alb, p_)
         n = p_.get("n") or k + 1
-        nn = (f'{p_.get("disco") or 1}-' if varios else "") + f"{n:02d}"
-        info = {"carpeta": str(carpeta), "archivo": _nombre_seguro(f'{nn} - {p_.get("titulo")}'),
+        nn, archivo = _nombre_pista(pistas, k)
+        info = {"carpeta": str(carpeta), "archivo": archivo,
                 "album": alb.get("titulo"), "artista": alb.get("artista"), "anio": alb.get("anio"),
                 "genero": alb.get("genero"), "n": n, "total": len(pistas), "disco": p_.get("disco") or 1}
         if (carpeta / (info["archivo"] + ".mp3")).exists():
@@ -4801,28 +4818,34 @@ def api_ondas():
 _dp_encontrada = [None]
 
 
+def _es_dp(c):
+    """¿Es la carpeta de Descarga Pro? Vale también «Descargador-pro 2», que es como la deja la Mac si ya había otra."""
+    n = re.sub(r"[\s_-]+", "", c.name.lower())
+    try:
+        return n.startswith(("descargadorpro", "descargapro")) and (c / "app.py").is_file() and (c / "index.html").is_file()
+    except OSError:
+        return False
+
+
 def _carpeta_dp():
-    """Busca la carpeta de Descarga Pro: al lado de YOTENGO, un nivel más arriba, o en Documentos/Escritorio."""
+    """Busca la carpeta de Descarga Pro: al lado de YOTENGO, más arriba, o en Documentos/Escritorio/Descargas."""
     if _dp_encontrada[0] and (_dp_encontrada[0] / "app.py").exists():
         return _dp_encontrada[0]
-    nombres = ("Descargador-pro", "Descargador Pro", "Descarga Pro", "DescargaPro")
-    bases = [BASE.parent, BASE.parent.parent, BASE.parent.parent.parent, Path.home() / "Documents", Path.home() / "Desktop"]
-    for b in bases:
-        for n in nombres:
-            c = b / n
-            if (c / "app.py").exists() and (c / "index.html").exists():
-                _dp_encontrada[0] = c
-                return c
-    for raiz in (Path.home() / "Documents", Path.home() / "Desktop"):      # búsqueda más amplia (4 niveles)
-        try:
-            for app_py in raiz.glob("*/*/*/app.py"):
-                c = app_py.parent
-                if c.name in nombres and (c / "index.html").exists():
-                    _dp_encontrada[0] = c
-                    return c
-        except Exception:
-            pass
-    return None
+    casa = Path.home()
+    halladas = []
+    for b, niveles in ((BASE.parent, 1), (BASE.parent.parent, 1), (BASE.parent.parent.parent, 1),
+                       (casa / "Documents", 4), (casa / "Desktop", 4), (casa / "Downloads", 3)):
+        for n in range(niveles):
+            try:
+                halladas += [c for c in b.glob("*/" * n + "[Dd]escarga*") if _es_dp(c)]
+            except OSError:      # la Mac no dio permiso para esa carpeta: se sigue con las demás
+                pass
+        # Primero la que ya se abrió alguna vez (tiene su Python instalado): es la que puede arrancar sola
+        lista = next((c for c in halladas if (c / ".venv/bin/python").exists()), None)
+        if lista:
+            _dp_encontrada[0] = lista
+            return lista
+    return halladas[0] if halladas else None
 
 
 def _dp_corriendo():
@@ -4835,7 +4858,8 @@ def _dp_corriendo():
 
 @app.get("/api/descargapro")
 def api_dp_estado():
-    return jsonify(instalada=bool(_carpeta_dp()), corriendo=_dp_corriendo())
+    corriendo = _dp_corriendo()      # si está abierta, el botón sale aunque no se encuentre su carpeta
+    return jsonify(instalada=corriendo or bool(_carpeta_dp()), corriendo=corriendo)
 
 
 def _app_dp():
@@ -5310,9 +5334,19 @@ def api_descargar():
     return jsonify(trabajos[job_id])
 
 
+@app.get("/api/album/<cid>/descarga")
+def api_album_descarga(cid):
+    """Para el botón de bajar el disco: no, parte, bajando o listo."""
+    hit = cache_album.get(cid)
+    return jsonify(_estado_disco(cid, hit[1]) if hit else {"estado": "no", "tiene": 0, "total": 0})
+
+
 @app.post("/api/album/<cid>/descargar")
 def api_album_descargar(cid):
     """Baja el disco completo en MP3 320: carpeta 'Artista - Disco', pistas numeradas y la portada del disco en cada una."""
+    hit = cache_album.get(cid)
+    if hit and _estado_disco(cid, hit[1])["estado"] in ("listo", "bajando"):
+        return jsonify(ok=True, ya=True)
     alb = _encolar_disco(cid)
     if alb is None:
         return jsonify({"error": "No encontré las canciones de este disco"}), 404
