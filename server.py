@@ -75,7 +75,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.28.34-sigue"   # debe coincidir con la de la página
+VERSION = "2026.12.28.35-fechas"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -5280,6 +5280,10 @@ def api_editar_playlist(pid, accion):
             i, j = int(d.get("de", -1)), int(d.get("a", -1))
             if 0 <= i < len(l["videos"]) and 0 <= j < len(l["videos"]):
                 l["videos"].insert(j, l["videos"].pop(i))
+        elif accion == "fechas":              # cuándo viste cada video por primera vez: {id: segundos}
+            for v in l["videos"]:
+                if isinstance(d.get("fechas", {}).get(v["id"]), (int, float)):
+                    v["visto"] = d["fechas"][v["id"]]
         elif accion == "renombrar":
             l["nombre"] = (d.get("nombre") or l["nombre"]).strip()[:80] or l["nombre"]
         elif accion == "borrar":

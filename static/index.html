@@ -3286,12 +3286,17 @@ function botonesCola(){
   $('#msig').disabled=$('#cSig').disabled=!(cola.i+1<cola.items.length||automix());
   const n=cola.items.length-1-cola.i;$('#mcola').setAttribute('aria-label',t('cola')+(n>0?` (${n})`:''));
 }
+/* El día en que viste el video por primera vez; la hora sale al dejar el cursor encima */
+function cuandoVisto(ts){
+  const d=new Date(ts*1000),f=d.toLocaleDateString(lang,{day:'numeric',month:'short',year:'numeric'});
+  return `<span title="${esc(f+', '+d.toLocaleTimeString(lang,{hour:'numeric',minute:'2-digit'}))}">${esc(f)}</span>`;
+}
 function filaPista(v,k,o){
   const actual=o.actual;
   return `<li class="pista" ${o.attr}="${k}" data-vid="${esc(v.id||'')}"${actual?' aria-current="true"':''}>
     <span class="num" aria-hidden="true">${actual?'<span class="eq-anim"><i></i><i></i><i></i></span>':o.num??k+1-(o.base||0)}</span>
     ${abreTag(v,'mini',`${o.play} aria-label="${esc(t('reproducir')+': '+v.titulo)}"`)}${img(v)}${insignia(v)}${barraVisto(v)}${cierraTag(v)}
-    <button class="tx" type="button" ${o.play} tabindex="-1" aria-hidden="true"><p class="t">${esc(v.titulo)}</p><p class="c">${offIds.has(v.id)?`<span class="off" title="${t('guardadaCel')}" aria-label="${t('guardadaCel')}">${svg('<path d="M5 12l4 4 10-10"/>',10)}</span>`:''}${actual?t('sonando')+' · ':''}${esc(v.canal)}</p></button>
+    <button class="tx" type="button" ${o.play} tabindex="-1" aria-hidden="true"><p class="t">${esc(v.titulo)}</p><p class="c">${offIds.has(v.id)?`<span class="off" title="${t('guardadaCel')}" aria-label="${t('guardadaCel')}">${svg('<path d="M5 12l4 4 10-10"/>',10)}</span>`:''}${actual?t('sonando')+' · ':''}${v.visto?cuandoVisto(v.visto)+(v.canal?' · ':''):''}${esc(v.canal)}</p></button>
     ${o.acciones?`<span class="acc"><button class="mov" type="button" ${o.mov}="-1" aria-label="${t('subir')}" title="${t('subir')}"${o.primero?' disabled':''}>${svg(I.arriba,16)}</button><button class="mov" type="button" ${o.mov}="1" aria-label="${t('bajar')}" title="${t('bajar')}"${o.ultimo?' disabled':''}>${svg(I.abajo,16)}</button><button type="button" ${o.quitar} aria-label="${t('quitar')}" title="${t('quitar')}">${svg(I.cerrar,16)}</button></span>`:'<span></span>'}
   </li>`;
 }
@@ -4187,7 +4192,7 @@ $('#temasPl').onclick=async()=>{
   const vs=(await Promise.all(temas.lista.map(buscarTema))).filter(Boolean);
   crearPlaylist(vs,(enModal.titulo||'Set').split('|')[0].trim()+' · Temas (Shazam)');
 };
-const VERSION='2026.12.28.34-sigue';
+const VERSION='2026.12.28.35-fechas';
 /* Botón Actualizar: sale solo cuando en GitHub hay una versión más nueva que la de esta computadora */
 async function mirarNueva(ya){
   if(!esMacLocal()||actuando)return null;
