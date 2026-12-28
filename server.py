@@ -75,7 +75,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.28.32-chiquito"   # debe coincidir con la de la página
+VERSION = "2026.12.28.33-suscribir"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -4636,7 +4636,81 @@ def api_seguir():
             perfil["siguiendo"].insert(0, {"nombre": nombre, "canal_url": d.get("canal_url")})
         guardar()
     cache_inicio.clear()
-    return jsonify(siguiendo=not ya, lista=perfil["siguiendo"])
+    # "suscrito": el canal que YOTENGO suscribió al seguirlo; los que ya seguías de antes no lo traen y no se tocan
+    return jsonify(siguiendo=not ya, lista=perfil["siguiendo"], suscrito=(ya or {}).get("yt"))
+
+
+_lock_sub = threading.Lock()      # de a una: si tocas Seguir dos veces rápido, gana lo último
+
+
+def _id_canal(nombre, url, vid):
+    """El id UC… del canal que se sigue. Si no se sabe con certeza cuál es, None: no se adivina por el nombre."""
+    if url and "soundcloud.com" in url:
+        return None
+    for u in (lambda: url, lambda: _url_de_video(vid, nombre)):
+        u = u() or ""
+        m = re.search(r"youtube\.com/channel/(UC[\w-]{22})(?![\w-])", u)
+        if m:
+            return m.group(1)
+        if re.match(r"https?://(www\.|music\.)?youtube\.com/(@|c/|user/)", u):
+            opts = opciones_base()
+            opts.update({"skip_download": True, "extract_flat": True, "playlist_items": "0"})
+            with yt_dlp.YoutubeDL(opts) as y:
+                c = (y.extract_info(u, download=False) or {}).get("channel_id") or ""
+            if re.fullmatch(r"UC[\w-]{22}", c):
+                return c
+    return None
+
+
+def suscribir_en_youtube(cid, poner):
+    ep = "subscription/subscribe" if poner else "subscription/unsubscribe"
+    que = "suscribir" if poner else "quitar suscripción"
+    try:
+        _api_youtube(ep, {"channelIds": [cid]}, cid)
+        _anotar_yt(que, cid, True)
+        return True
+    except Exception as e:
+        _anotar_yt(que, cid, False, e)
+        return False
+
+
+@app.post("/api/suscribir")
+def api_suscribir():
+    """Lleva a la cuenta de YouTube lo que acaba de hacer el botón Seguir."""
+    d = request.get_json(force=True) or {}
+    nombre, poner = (d.get("canal") or "").strip(), bool(d.get("poner"))
+    if (not perfil["config"].get("youtube_sincronizar", True) or not perfil["config"].get("cuenta")
+            or getattr(_hilo, "identificando", False)):
+        return jsonify(ok=None)
+
+    def seguido():
+        return next((s for s in perfil["siguiendo"] if s["nombre"] == nombre), None)
+
+    with _lock_sub:
+        if bool(seguido()) != poner:                  # ya cambiaste de idea
+            return jsonify(ok=None)
+        if not poner:
+            cid = d.get("id") or ""
+            if not re.fullmatch(r"UC[\w-]{22}", cid):
+                return jsonify(ok=None)
+            return jsonify(ok=suscribir_en_youtube(cid, False))
+        if "soundcloud.com" in (d.get("canal_url") or ""):
+            return jsonify(ok=None)
+        try:
+            cid = _id_canal(nombre, d.get("canal_url"), d.get("vid"))
+        except Exception as e:
+            _anotar_yt("suscribir", nombre, False, e)
+            cid = None
+        if not cid or not suscribir_en_youtube(cid, True):
+            return jsonify(ok=False)
+        with lock:
+            s = seguido()
+            if s:
+                s["yt"] = cid
+                guardar()
+        if not s:                                     # dejaste de seguirlo mientras se suscribía
+            suscribir_en_youtube(cid, False)
+        return jsonify(ok=True)
 
 
 def resumen_vistos():
