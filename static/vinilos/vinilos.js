@@ -732,7 +732,7 @@ class Plato {
     const an = () => punto({}, this.e.mas), nada = () => {}, X = ev.shiftKey
       ? { p: () => menuPlaylist([v], ...an()), n: () => this.vecina(1), d: nada, o: nada, w: nada, b: nada, c: nada, '?': () => ayudaAtajos(innerWidth / 2 - 150, innerHeight / 5) }
       : { ' ': () => this.play(), k: () => this.play(), n: () => this.vecina(1), b: () => this.vecina(-1), f: pantallaCompleta, i: () => this.cierra(), v: () => this.cierra(), y: () => this.aReproductor('#mletra'), u: () => this.aReproductor('#mcola'), e: () => this.aReproductor('#meq'), r: () => this.aReproductor('#mtemas'), a: () => this.aReproductor(),
-        d: () => menuDescarga(v, ...an(), 'mp3'), p: () => menuDescarga(v, ...an(), 'mp4'), w: () => { if (esMacLocal()) abrirDP(v); }, l: () => like(v), s: () => seguir(v.canal, v.canal_url), h: () => compartir({ video: v }, ...an()), '.': () => this.menu(ev), t: () => this.aReproductor('normal'), c: nada, q: nada, ',': nada, '/': nada };
+        d: () => menuDescarga(v, ...an(), 'mp3'), p: () => menuDescarga(v, ...an(), 'mp4'), w: () => { if (esMacLocal()) abrirDP(v); }, l: () => like(v), s: () => seguir(v.canal, v.canal_url), h: () => compartir({ video: v }, ...an()), '.': () => this.menu(ev), t: nada, c: nada, q: nada, ',': nada, '/': nada };
     const h = X[k] || (ev.shiftKey && /^Digit/.test(ev.code) ? nada : null); if (!h) return false; ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) h(); return true;
   }
   /* ---- entrar, salir y cambiar de disco ---- */

@@ -75,7 +75,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.28.31-reproductor"   # debe coincidir con la de la página
+VERSION = "2026.12.28.32-chiquito"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -2048,6 +2048,38 @@ def _ytm_albumes(q, n=20):
     return out
 
 
+def _ytm_fichas(q, n=10):
+    """Canciones oficiales de YouTube Music con su ficha completa: artista, disco y duración, todo en UNA consulta.
+    Así no hay que preguntarle a cada video de quién es (y si no contesta, no se cuela la copia de un desconocido)."""
+    d = _ytm("search", {"query": q, "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"})      # filtro: solo canciones
+    out = []
+    for r_ in _claves(d, "musicResponsiveListItemRenderer"):
+        cols = [[x.get("text", "") for x in ((c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or []]
+                for c in r_.get("flexColumns") or []]
+        vid = re.search(r'"videoId":\s*"([\w-]{11})"', json.dumps(r_))
+        if len(cols) < 2 or not cols[0] or not vid:
+            continue
+        partes, dur = [[]], None                       # [artistas] • [disco] • [duración]
+        for x in cols[1]:
+            if x.strip() == "•":
+                partes.append([])
+            elif x.strip() not in ("", ",", "&", "y", "and", "e"):
+                partes[-1].append(x.strip())
+        if partes and partes[-1] and re.fullmatch(r"\d+(:\d\d)+", partes[-1][0]):
+            dur = 0
+            for x in partes.pop()[0].split(":"):
+                dur = dur * 60 + int(x)
+        if len(partes) < 2 or not dur:
+            continue
+        artistas = ", ".join(partes[-2])
+        out.append({"id": vid.group(1), "titulo": "".join(cols[0]), "canal": artistas, "canal_url": None, "duracion": dur,
+                    "vistas": None, "miniatura": f"https://i.ytimg.com/vi/{vid.group(1)}/hqdefault.jpg",
+                    "artista": artistas, "album_yt": "".join(partes[-1]), "_ytm": True, "_ficha": True})
+        if len(out) >= n:
+            break
+    return out
+
+
 def albumes_youtube(q):
     """Plan B: álbumes que solo están en YouTube Music (música latina antigua, ediciones locales)."""
     out = []
@@ -2409,7 +2441,11 @@ def album_en_youtube(artista, titulo, pistas_apple=None):
         artistas = lista.get("artists") or [lista.get("uploader") or lista.get("channel") or ""]
         artistas = [x.get("name") if isinstance(x, dict) else x for x in artistas]
         sin_datos = not any(artistas) and not any(v.get("canal") for v in pistas)
-        del_artista = any(sim(re.sub(r"\s*-\s*Topic$", "", x or ""), artista) >= 0.6 for x in artistas if x) \
+        # La ficha del disco en YouTube Music dice de quién es, aunque el canal que lo sube tenga otro nombre
+        # (los discos de Pedro Mo los sube 'PEDROMO ES KATARI' y por eso se descartaban enteros).
+        ficha = e.get("artista") or ""
+        del_artista = (nombre and ficha and (nombre_dentro(artista, ficha) or nombre_dentro(ficha, artista))) \
+            or any(sim(re.sub(r"\s*-\s*Topic$", "", x or ""), artista) >= 0.6 for x in artistas if x) \
             or sum(1 for v in pistas if _es_del_artista(v, artista)) >= len(pistas) / 2
         if not pistas_apple:
             if del_artista:
@@ -2451,6 +2487,16 @@ def emparejar(pistas, yt):
             pistas[i]["duracion"] = pistas[i].get("duracion") or yt[j].get("duracion")
     # Red de seguridad para nombres mal escritos en la tienda ('Debilildad', 'Cieto'...): la canción que
     # está en la MISMA posición del MISMO disco en YouTube y dura lo mismo (±3 s) es esa canción.
+    # El MISMO disco y el MISMO nombre valen más que la duración: a veces la tienda tiene cruzados los tiempos
+    # de dos canciones ('Rap Muy Supay': la 1 y la 2) y por eso se descartaba la grabación oficial.
+    for i, p in enumerate(pistas):
+        if i in usados_i or p.get("id") is not None or sum(sim(p["titulo"], x["titulo"]) >= 0.95 for x in pistas) != 1:
+            continue
+        iguales = [j for j, v in enumerate(yt) if sim(p["titulo"], v["titulo"]) >= 0.95]
+        if len(iguales) == 1 and iguales[0] not in usados_j and _versiones(p["titulo"]) == _versiones(yt[iguales[0]]["titulo"]):
+            j = iguales[0]
+            usados_i.add(i); usados_j.add(j)
+            p["id"], p["duracion"] = yt[j]["id"], yt[j].get("duracion") or p.get("duracion")
     misma_edicion = len(yt) == len(pistas)
     for i, p in enumerate(pistas):
         if i in usados_i or p.get("id") is not None:
@@ -2472,12 +2518,27 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     Si nada cumple, mejor no poner nada que poner otra canción."""
     cand, fallos = [], 0
     nota = (lambda *x: motivos.append(" | ".join(str(y) for y in x))) if motivos is not None else (lambda *x: None)
+    sin_dato = []                     # candidatas con el mismo título que no contestaron de quién son
     try:
-        q = urllib.parse.quote(f"{artista} {titulo}")
-        cand += [dict(v, _ytm=True) for v in extraer(f"https://music.youtube.com/search?q={q}#songs", con_cuenta=True, n=8)]
+        for intento in range(3):                       # una falla pasajera no puede cambiar la canción elegida
+            try:
+                cand += _ytm_fichas(f"{artista} {titulo}")
+                break
+            except Exception:
+                if intento == 2:
+                    raise
+                time.sleep(1 + 2 * intento)
+        if album and not any(sim(v["album_yt"], album) >= 0.8 and _sim_titulo(v["titulo"], titulo, artista) >= 0.8 for v in cand):
+            cand += _ytm_fichas(f"{artista} {titulo} {album}")
     except Exception as e:
-        fallos += 1
-        nota("error YT Music", str(e)[:120])
+        nota("error YT Music (fichas)", str(e)[:120])
+    if not cand:
+        try:
+            q = urllib.parse.quote(f"{artista} {titulo}")
+            cand += [dict(v, _ytm=True) for v in extraer(f"https://music.youtube.com/search?q={q}#songs", con_cuenta=True, n=8)]
+        except Exception as e:
+            fallos += 1
+            nota("error YT Music", str(e)[:120])
     # Los '[feat. ...]' del título y del disco solo estorban al buscar: se prueba también sin ellos.
     solo = _FEAT_RE.sub("", titulo).strip() or titulo
     for consulta in dict.fromkeys((f"{artista} {titulo} {album}".strip(), f"{artista} {titulo}", f"{artista} {solo}")):
@@ -2517,7 +2578,7 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     juntas = {}
     for v in cand:
         j = juntas.setdefault(v["id"], dict(v))
-        for campo in ("canal", "duracion", "titulo"):
+        for campo in ("canal", "duracion", "titulo", "artista", "album_yt", "_ficha"):
             if not j.get(campo) and v.get(campo):
                 j[campo] = v[campo]
         j["_ytm"] = j.get("_ytm") or v.get("_ytm")
@@ -2528,6 +2589,8 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
                and not (_versiones(v["titulo"]) - _versiones(titulo))]
     previas.sort(key=lambda v: (not (v.get("canal") or "").endswith(" - Topic"), bool(v.get("canal"))))
     def preguntar(v):
+        if v.get("_ficha"):
+            return                                     # YouTube Music ya dijo de quién es, de qué disco y cuánto dura
         try:
             i = info_video(v["id"])
             v["canal"] = v.get("canal") or i.get("channel") or i.get("uploader") or ""
@@ -2536,6 +2599,7 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
             v["duracion"] = i.get("duration") or v.get("duracion")
             nota("preguntado al video", v["titulo"], v["canal"], v["artista"], v["album_yt"], v["duracion"])
         except Exception as e:
+            sin_dato.append(v["id"])
             nota("no se pudo preguntar", v["titulo"], str(e)[:80])
     with ThreadPoolExecutor(max_workers=3) as ex:
         list(ex.map(preguntar, previas[:6]))
@@ -2543,6 +2607,7 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     respaldo, p_resp = None, 0
     copia, p_copia = None, 0          # la misma grabación subida por otra persona (dura exactamente igual)
     version, p_ver = None, 0          # la misma canción del mismo artista, en otra versión (en vivo...)
+    ajena, p_aj = None, 0             # subida por un desconocido y con otra duración: puede ser en vivo u otra mezcla
     otro_nombre, p_otro = None, 0     # 'Otro Nombre - Canción' que dura exactamente igual
     for k, v in enumerate(cand):
         s_ = _sim_titulo(v["titulo"], titulo, artista, guion=False, album=album)
@@ -2578,15 +2643,28 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
                 if pr > p_resp:
                     respaldo, p_resp = v, pr
             continue
-        p = s_ * 2 + (1.5 if d else 0) + (1.5 if topic else 0) + (3 if mismo_disco else 0) \
+        if not oficial and not mismo_disco and not nombre_dentro(artista, v.get("canal") or "") and not _dur_ok(duracion, v.get("duracion"), holgura=2):
+            nota("de un desconocido y no dura igual", v["titulo"], v.get("canal"), v.get("duracion"), "vs", duracion)
+            if s_ * 2 - k * 0.05 > p_aj:
+                ajena, p_aj = v, s_ * 2 - k * 0.05
+            continue
+        p = s_ * 2 + (1.5 if d else 0) + (1.5 if topic or v.get("_ficha") else 0) + (3 if mismo_disco else 0) \
             + (0.5 if v.get("_ytm") else 0) - min(k, 12) * 0.05      # lo de las búsquedas a fondo llega al final de la lista
+        if _palabras(_quitar_artista(v["titulo"], artista)) == _palabras(titulo):
+            p += 0.5                                   # el título exacto antes que uno parecido (o en otro idioma)
+        if d and not mismo_disco:
+            p -= abs(duracion - v["duracion"]) * 0.1   # y la que dura más parecido
         if d is None and not topic and not mismo_disco:
             p -= 1.5                                   # sin duración para comparar: solo si es audio oficial
         nota("candidata", v["titulo"], v.get("canal"), v.get("duracion"), v.get("album_yt"), round(p, 2))
         if p > puntos:
             mejor, puntos = v, p
     if puntos >= 2.5:
+        if mejor.get("album_yt") and album and sim(mejor["album_yt"], album) >= 0.8:
+            mejor["_mismo"] = True
         return mejor
+    if sin_dato and not amplia and not respaldo:
+        raise RuntimeError("una candidata no contestó")     # mejor volver a preguntar que poner otra canción
     if copia:
         nota("se usa la misma grabación subida por otra persona", copia["titulo"], copia.get("canal"), copia.get("duracion"))
         return copia
@@ -2599,6 +2677,9 @@ def buscar_pista(artista, titulo, duracion, album="", motivos=None, amplia=False
     if version:
         nota("se usa otra versión del mismo artista", version["titulo"], version.get("canal"))
         return dict(version, _otra=True)
+    if ajena:
+        nota("solo hay una copia de un desconocido", ajena["titulo"], ajena.get("canal"), ajena.get("duracion"))
+        return dict(ajena, _otra=True)
     return None
 
 
@@ -2744,6 +2825,13 @@ def precalentar(ids):
             HiloConCuenta(target=f, args=(vid,), daemon=True).start()
 
 
+def _dura(p_, v):
+    """Lo que dura la canción: lo que dice la tienda, salvo que el audio de ese mismo disco diga otra cosa."""
+    if v.get("_mismo") and v.get("duracion") and _dur_ok(p_.get("duracion"), v["duracion"]) is False:
+        return v["duracion"]
+    return p_.get("duracion") or v.get("duracion")
+
+
 def resolver_pista(alb, p_):
     if p_.get("id"):
         return p_["id"]
@@ -2753,12 +2841,40 @@ def resolver_pista(alb, p_):
         return None                   # YouTube no respondió: queda pendiente y se vuelve a intentar
     if v:
         p_["id"] = v["id"]
-        p_["duracion"] = p_["duracion"] or v.get("duracion")
+        p_["duracion"] = _dura(p_, v)
+        p_["de_disco"] = v.get("album_yt") or ""
         if v.get("_otra"):
             p_["otra_grabacion"] = v.get("album_yt") or True
     else:
         p_["id"] = ""                 # se intentó y no está en YouTube
     return p_["id"]
+
+
+def _misma_edicion(alb):
+    """Si el disco está en YouTube con otro nombre ('Fé' es 'Roberto Carlos (1978 Remasterizado)'), casi todas las
+    canciones salen de ahí: las que cayeron en una recopilación se cambian por la de esa misma edición."""
+    pistas = alb["canciones"]
+    cuenta = defaultdict(int)
+    for p_ in pistas:
+        if p_.get("id") and p_.get("de_disco"):
+            cuenta[p_["de_disco"]] += 1
+    if not cuenta:
+        return
+    disco = max(cuenta, key=cuenta.get)
+    if cuenta[disco] < max(3, len(pistas) * 0.4):
+        return
+    sueltas = [p_ for p_ in pistas if p_.get("id") and "de_disco" in p_ and p_["de_disco"] != disco
+               and sim(p_["de_disco"], alb.get("titulo", "")) < 0.8]
+    def cambiar(p_):
+        try:
+            v = buscar_pista(p_["artista"], p_["titulo"], p_["duracion"], disco)
+        except Exception:
+            return
+        if v and v.get("_mismo") and _dur_ok(p_.get("duracion"), v.get("duracion")) is not False:
+            p_["id"], p_["de_disco"] = v["id"], v["album_yt"]
+            p_.pop("otra_grabacion", None)
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        list(ex.map(cambiar, sueltas))
 
 
 def resolver_album(cid):
@@ -2790,13 +2906,18 @@ def resolver_album(cid):
                     return
                 if v:
                     x["id"] = v["id"]
-                    x["duracion"] = x["duracion"] or v.get("duracion")
+                    x["duracion"] = _dura(x, v)
+                    x["de_disco"] = v.get("album_yt") or ""
                     if v.get("_otra"):
                         x["otra_grabacion"] = v.get("album_yt") or True
                 elif x["id"] is None:
                     x["id"] = ""
             with ThreadPoolExecutor(max_workers=2) as ex:
                 list(ex.map(otra_vez, faltan))
+        try:
+            _misma_edicion(alb)
+        except Exception as e:
+            print("Misma edición:", str(e)[:120])
         for p_ in pistas:
             if p_["id"] is None:
                 p_["id"] = ""
