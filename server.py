@@ -75,7 +75,7 @@ if _ANTERIOR.exists() and not DOWNLOAD_DIR.exists():   # conserva lo descargado 
         DOWNLOAD_DIR = _ANTERIOR
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-VERSION = "2026.12.28.35-fechas"   # debe coincidir con la de la página
+VERSION = "2026.12.29.36-salta"   # debe coincidir con la de la página
 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="")
 lock = threading.Lock()
@@ -1290,20 +1290,20 @@ def info_video(vid, nuevo=False):
     Un candado por video evita consultas dobles (precarga + clic)."""
     with candados_info[vid]:
         nd = _no_disponible.get(vid)
-        if nd and time.time() - nd < 600:
-            raise Exception("video no disponible")        # ya se vio que no existe: no se vuelve a preguntar
+        if nd and time.time() - nd[0] < 600:
+            raise VideoIdo(nd[1])                          # ya se vio que no existe: no se vuelve a preguntar
         es = _estrenos_pend.get(vid)
         if es and time.time() - es < 600:
             raise Exception("is upcoming: estreno")        # estreno que todavía no empieza: no se reintenta
         hit = cache_fuentes.get(vid)
         if hit and time.time() - hit[0] < (15 if nuevo else _vigencia(hit[1], hit[0])):
             return hit[1]
-        ultimo = None
+        ultimo, avisos, sin_cuenta = None, _Avisos(), _Avisos()
         # Si YouTube bloqueó la cuenta hace poco, no se pierde tiempo: se va directo al respaldo
         for intento in range(0 if cuenta_bloqueada() else 4):
             try:
                 opts = opciones_base(con_cuenta=True)
-                opts.update({"noplaylist": True, "skip_download": True, "ignore_no_formats_error": True})
+                opts.update({"noplaylist": True, "skip_download": True, "ignore_no_formats_error": True, "logger": avisos})
                 with yt_dlp.YoutubeDL(opts) as y:
                     info = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
                 if _tiene_media(info):
@@ -1319,7 +1319,7 @@ def info_video(vid, nuevo=False):
                 ultimo = Exception("la cuenta no recibe formatos")
                 try:
                     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True,
-                                           "skip_download": True, "ignore_no_formats_error": True}) as y:
+                                           "skip_download": True, "ignore_no_formats_error": True, "logger": sin_cuenta}) as y:
                         libre = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
                 except Exception as e:
                     libre, ultimo = None, e
@@ -1329,10 +1329,14 @@ def info_video(vid, nuevo=False):
                     cache_fuentes[vid] = (time.time(), libre)
                     return libre
                 if not es_bloqueo_err(str(ultimo)):
-                    _no_disponible[vid] = time.time()
-                    raise Exception("video no disponible")
+                    # sin cuenta a veces solo contesta "no soy un robot": entonces vale lo que le dijo a la cuenta
+                    motivo = _motivo_ido(vid, sin_cuenta.lista + [str(ultimo)]) or _motivo_ido(vid, avisos.lista)
+                    _no_disponible[vid] = (time.time(), motivo)
+                    raise VideoIdo(motivo)
                 marcar_bloqueo()
                 break
+            except VideoIdo:
+                raise                                          # no está: repetir la pregunta solo demora
             except Exception as e:
                 ultimo = e
                 if es_estreno_err(str(e)):
@@ -1348,7 +1352,7 @@ def info_video(vid, nuevo=False):
             for cliente in (None, ["mweb"], ["android_vr"], ["web_embedded"]):
                 try:
                     opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
-                            "ignore_no_formats_error": True}
+                            "ignore_no_formats_error": True, "logger": avisos}
                     if cliente:
                         opts["extractor_args"] = {"youtube": {"player_client": cliente}}
                     with yt_dlp.YoutubeDL(opts) as y:
@@ -1362,7 +1366,60 @@ def info_video(vid, nuevo=False):
                         return info
                 except Exception as e:
                     ultimo = e
+                if cliente is None:
+                    dicho = avisos.lista + [str(ultimo or "")]      # los otros clientes contestan cosas que no son del video
+            motivo = _motivo_ido(vid, dicho)
+            if motivo:
+                _no_disponible[vid] = (time.time(), motivo)
+                raise VideoIdo(motivo)
         raise Exception(str(ultimo or "sin formatos")[:200])
+
+
+class VideoIdo(Exception):
+    """El video no se puede ver, ni con cuenta ni sin ella. "motivo" dice por qué, o viene vacío si no es seguro."""
+    def __init__(self, motivo=""):
+        super().__init__("video no disponible")
+        self.motivo = motivo
+
+
+class _Avisos:
+    """Junta lo que YouTube contesta cuando no entrega el video."""
+    def __init__(self):
+        self.lista = []
+
+    def debug(self, m):
+        pass
+
+    info = debug
+
+    def warning(self, m):
+        self.lista.append(str(m))
+
+    error = warning
+
+
+def _motivo_ido(vid, mensajes):
+    """Por qué un video ya no se puede ver: "pais", "derechos", "privado" o "quitado".
+    Vacío si pudo ser una falla pasajera: ahí sí vale la pena reintentar."""
+    m = " ".join(mensajes).lower()
+    if es_bloqueo_err(m) or es_estreno_err(m):
+        return ""
+    if "private video" in m or "video is private" in m:
+        return "privado"
+    if not re.search(r"video unavailable|has been removed|no longer available|in your country|copyright|claimed content", m):
+        return ""
+    # La página del video dice en qué países se deja ver. Si no son todos, es un bloqueo por país.
+    try:
+        pedido = urllib.request.Request(f"https://www.youtube.com/watch?v={vid}", headers={"User-Agent": NAV_UA, "Accept-Language": "en"})
+        with urllib.request.urlopen(pedido, timeout=6) as r:
+            paises = re.search(r'"availableCountries":\[([^\]]+)\]', r.read().decode("utf-8", "replace"))
+        if paises and paises[1].count(",") < 240:
+            return "pais"
+    except Exception:
+        pass
+    if "in your country" in m:
+        return "pais"
+    return "derechos" if "copyright" in m or "claimed content" in m else "quitado"
 
 
 def _vence_url(u):
@@ -1471,7 +1528,8 @@ def api_fuentes(vid):
                  "alturas": r["alturas"], "separado": False, "abr": r.get("abr")}
         return jsonify(r)
     except Exception as e:
-        return jsonify({"error": str(e)[:200], "estreno": es_estreno_err(str(e))}), 502
+        motivo = getattr(e, "motivo", "")          # no está y no va a estar: la página pasa al siguiente sin reintentar
+        return jsonify({"error": str(e)[:200], "estreno": es_estreno_err(str(e)), "no_esta": bool(motivo), "motivo": motivo}), 502
 
 
 # ------------------------------------------------------------------ transmisiones EN VIVO (HLS)
